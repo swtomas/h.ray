@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><ApplicationIcon>shield.ico</ApplicationIcon><OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><AssemblyName>h.ray</AssemblyName><RuntimeIdentifier>win-x64</RuntimeIdentifier></PropertyGroup>
+<ItemGroup>
+<Reference Include="System.ServiceProcess.ServiceController" HintPath="$(MSBuildSDKsPath)/../runtimes/win/lib/net10.0/System.ServiceProcess.ServiceController.dll"/>
+<Content Include="../world.json;flags/**/*" CopyToOutputDirectory="PreserveNewest"/>
+<Content Include="../Xray-windows-64/*" Exclude="../Xray-windows-64/xray_no_window.*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+</ItemGroup></Project>

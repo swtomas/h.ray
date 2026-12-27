@@ -1,0 +1,40 @@
+app/bin/
+app/obj/
+payload/
+setup/app.zip
+h.ray-Setup-x64.exe
+*.user
+
+# Local dependencies and build output
+/Xray-windows-64/
+/artifacts/
+/publish/
+*.pdb
+*.zip
+*.msi
+
+# IDE
+.vs/
+.idea/
+.vscode/
+*.suo
+*.userprefs
+*.DotSettings.user
+Thumbs.db
+.DS_Store
+
+# Local profiles and diagnostics
+.env
+.env.*
+!.env.example
+*.pfx
+*.key
+*.pem
+state.bin*
+*.log
+*.log.*
+*.dmp
+*.tmp
+/config.json
+/subscriptions.json
+/logs/

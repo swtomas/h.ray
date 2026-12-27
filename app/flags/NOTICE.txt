@@ -1,0 +1,6 @@
+Flags: Twemoji graphics by Twitter, Inc. and contributors, CC BY 4.0
+https://github.com/twitter/twemoji
+https://creativecommons.org/licenses/by/4.0/
+Distributed from emoji-datasource-twitter 15.1.2. See LICENSE-GRAPHICS.
+Boundaries: Natural Earth 1:110m admin 0 countries (public domain).
+https://www.naturalearthdata.com/
