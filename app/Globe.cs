@@ -284,7 +284,7 @@ class Globe:Control{
   }
   if(home is {} location){
    var pos=Vector3.Transform(location,rot);
-   Marker(pos,pos.Z<0?.8f:1);
+   if(pos.Z>=0)Marker(pos,1);
   }
  }
  protected override void OnPaint(PaintEventArgs e){

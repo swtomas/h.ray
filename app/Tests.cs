@@ -74,6 +74,11 @@ class Tests{
   if(described.Info!="YouTube без рекламы")throw new Exception("Server description");
   using(var globe=new Globe{Size=new Size(400,400)})
   using(var bitmap=new Bitmap(400,400)){
+   bool HasMarker(double longitude){
+    globe.SetOrigin((longitude,0));globe.DrawToBitmap(bitmap,globe.ClientRectangle);
+    return Enumerable.Range(180,41).Any(x=>bitmap.GetPixel(x,200).B>220);
+   }
+   if(HasMarker(-168)||!HasMarker(12))throw new Exception("Origin visibility across hemispheres");
    globe.SetOrigin((37,55));globe.FocusCountry(null,37,55);
    Thread.Sleep(1700);globe.DrawToBitmap(bitmap,globe.ClientRectangle);
    if(!Enumerable.Range(162,10).Any(y=>bitmap.GetPixel(200,y).B>200))throw new Exception("Short route invisible");

@@ -140,11 +140,14 @@ partial class MainWindow:Form{
   Controls.Add(layout);
   foreach(var n in new[]{46,0,56})layout.RowStyles.Add(new(n==0?SizeType.Percent:SizeType.Absolute,n==0?100:n));
   var top=new Panel{Dock=DockStyle.Fill,Margin=new Padding(15,3,15,3)};layout.Controls.Add(top);
-  var logo=Txt("h.ray",42);logo.Font=new Font(Font.FontFamily,20,FontStyle.Bold);logo.ForeColor=Color.White;logo.Dock=DockStyle.Left;logo.Width=90;
-  top.Controls.AddRange([logo,status]);
+  var logo=Txt("h.ray",42);logo.Font=new Font(Font.FontFamily,20,FontStyle.Bold);logo.ForeColor=Color.White;
+  var version=Txt(Updates.Current);version.ForeColor=Color.FromArgb(172,172,172);
+  top.Controls.AddRange([logo,version,status]);
   status.TextAlign=ContentAlignment.MiddleRight;
   void LayoutHeader(){
-   status.Bounds=new Rectangle(logo.Width,0,Math.Max(1,top.Width-logo.Width),top.Height);
+   logo.Bounds=new(0,0,logo.PreferredWidth,top.Height);
+   version.Bounds=new(logo.Right,0,version.PreferredWidth,top.Height);
+   status.Bounds=new(version.Right,0,Math.Max(1,top.Width-version.Right),top.Height);
   }
   top.Resize+=(_,_)=>LayoutHeader();LayoutHeader();
   stage.Margin=Padding.Empty;
@@ -404,7 +407,7 @@ partial class MainWindow:Form{
    Check("Запускать при входе в Windows",s.Start,v=>Startup(v,v&&s.StartInTray));
    var hiddenStart=Check("Запускать в трее",s.StartInTray,v=>Startup(v||s.Start,v));
    tips.SetToolTip(hiddenStart,"При входе в Windows подключиться к последнему серверу без показа окна");
-   Section($"Обновления · {Updates.Current}");
+   Section("Обновления");
    Check("Проверять обновления при запуске",s.CheckUpdates,v=>{s.CheckUpdates=v;Apply();});
    Check("Системные уведомления об обновлениях",s.NotifyUpdates,v=>{s.NotifyUpdates=v;Apply();});
    p.Controls.Add(Btn("Проверить обновления",()=>_=CheckUpdates(true)));
