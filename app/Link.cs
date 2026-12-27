@@ -1,28 +1,4 @@
 using System.IO.Pipes;
-static class Proxy{
- const string Key=@"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
- [DllImport("wininet.dll")]static extern bool InternetSetOption(IntPtr h,int option,IntPtr buffer,int size);
- static void Update(){InternetSetOption(0,39,0,0);InternetSetOption(0,37,0,0);}
- public static void Set(int port){
-  using var k=Registry.CurrentUser.CreateSubKey(Key);
-  string addr="127.0.0.1:"+port;
-  if(k.GetValue("hrayOwned")==null){
-   k.SetValue("hrayOld",k.GetValue("ProxyServer",""));
-   k.SetValue("hrayEnabled",k.GetValue("ProxyEnable",0));
-  }
-  k.SetValue("hrayOwned",addr);k.SetValue("ProxyServer",addr);k.SetValue("ProxyEnable",1);Update();
- }
- public static void Reset(){
-  using var k=Registry.CurrentUser.CreateSubKey(Key);
-  if(k.GetValue("hrayOwned") is not string addr)return;
-  if(addr==k.GetValue("ProxyServer") as string){
-   k.SetValue("ProxyEnable",k.GetValue("hrayEnabled",0));
-   if(k.GetValue("hrayOld") is string old&&old!="")k.SetValue("ProxyServer",old);else k.DeleteValue("ProxyServer",false);
-   Update();
-  }
-  foreach(var n in new[]{"hrayOld","hrayEnabled","hrayOwned"})k.DeleteValue(n,false);
- }
-}
 class Link{
  public Process Child;
  NamedPipeClientStream pipe;

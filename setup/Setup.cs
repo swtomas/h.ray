@@ -18,6 +18,29 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
    p.WaitForExit();if(p.ExitCode!=0)throw new Exception("SC "+p.ExitCode);
   }
  }
+ internal static void CloseClients(string installedExe){
+  int session=Process.GetCurrentProcess().SessionId;
+  foreach(var proc in Process.GetProcessesByName("h.ray")){
+   using(proc){
+    try{
+     if(proc.HasExited||proc.SessionId==0)continue;
+     // Keep a handle to this exact process while checking its executable and waiting.
+     var handle=proc.Handle;
+     if(!String.Equals(proc.MainModule.FileName,installedExe,StringComparison.OrdinalIgnoreCase))continue;
+     if(proc.SessionId!=session)throw new Exception("h.ray открыт в другом сеансе Windows. Завершите его в этом сеансе и повторите попытку.");
+     System.Threading.EventWaitHandle shutdown;
+     bool graceful=System.Threading.EventWaitHandle.TryOpenExisting(@"Local\h.ray-exit-"+proc.Id,out shutdown);
+     if(graceful)using(shutdown){shutdown.Set();}
+     // Older clients have no shutdown event and hide in the tray on WM_CLOSE.
+     if(proc.WaitForExit(graceful?10000:2000))continue;
+     proc.Kill();
+     if(!proc.WaitForExit(5000))throw new System.TimeoutException("Не удалось завершить h.ray.");
+     Proxy.Reset();
+    }catch(InvalidOperationException){if(!proc.HasExited)throw;}
+    catch(System.ComponentModel.Win32Exception){if(!proc.HasExited)throw;}
+   }
+  }
+ }
  static void Wizard(bool preview){
   Application.EnableVisualStyles();
   using(var f=new Form()){
@@ -51,7 +74,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
      f.Close();return;
     }
     busy=true;progress.Visible=true;next.Enabled=cancel.Enabled=false;
-    heading.Text="Устанавливаем h.ray…";text.Text="Подтвердите запрос Windows и дождитесь завершения.";
+    heading.Text="Устанавливаем h.ray…";text.Text="После подтверждения Windows установщик закроет h.ray и прервёт активное соединение.";
     try{
      using(var worker=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--install"){UseShellExecute=true,Verb="runas"})){
       await Task.Run(()=>worker.WaitForExit());
@@ -59,7 +82,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
      }
     }catch(System.ComponentModel.Win32Exception error){if(error.NativeErrorCode!=1223)MessageBox.Show(error.Message,"h.ray");}
     busy=false;progress.Visible=false;next.Enabled=cancel.Enabled=true;
-    heading.Text="Установка не завершена";text.Text="Закройте запущенный клиент через трей и повторите попытку.";next.Text="Повторить";
+    heading.Text="Установка не завершена";text.Text="Повторите попытку и подтвердите запрос Windows.";next.Text="Повторить";
    };
    if(preview){
     f.ShowInTaskbar=false;f.Opacity=0;f.Show();finish();
@@ -78,10 +101,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
 #endif
   if(remove&&MessageBox.Show("Удалить h.ray и службу? Подписки сохранятся.","h.ray",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
   try{
-   if(Process.GetProcessesByName("h.ray").Length>0){
-    foreach(var proc in Process.GetProcessesByName("h.ray"))
-     if(proc.SessionId!=0)throw new Exception("Завершите h.ray через меню в трее.");
-   }
+   CloseClients(exe);
    bool exists=false;
    foreach(var svc in ServiceController.GetServices()){
     using(svc){

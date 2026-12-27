@@ -42,7 +42,11 @@ partial class MainWindow:Form{
   try{
    Proxy.Reset();
    using var window=new MainWindow();
-   window.clockTick.Tick+=(_,_)=>{if(restore.WaitOne(0))window.Restore();};
+   using var shutdown=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\h.ray-exit-"+Environment.ProcessId);
+   window.clockTick.Tick+=(_,_)=>{
+    if(shutdown.WaitOne(0)){window.quit=true;window.Close();return;}
+    if(restore.WaitOne(0))window.Restore();
+   };
    window.FormClosed+=(_,_)=>Application.ExitThread();
    window.BeginStartup(login);
    Application.Run();
