@@ -38,3 +38,4 @@ state.bin*
 /config.json
 /subscriptions.json
 /logs/
+/setup/Version.g.cs

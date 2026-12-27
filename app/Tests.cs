@@ -17,6 +17,20 @@ class Tests{
   }
  }
  public static void Offline(){
+  if(Link.ParseGeo("""{"success":false}""")!=null||Link.ParseGeo("""{"loc":"91,0"}""")!=null||
+     Link.ParseGeo("""{"loc":"55.5,37.25","country":"RU"}""")!=(37.25,55.5,"RU")||
+     Link.ParseGeo("""{"latitude":55.5,"longitude":37.25,"country_code":"RU"}""")!=(37.25,55.5,"RU"))throw new Exception("Coordinates");
+  if(Updates.Number("1.10")<=Updates.Number("1.9")||Updates.Number("1.0")!=Updates.Number("1.0.0"))throw new Exception("Version order");
+  Updates.Number(Updates.Current);
+  byte[] sample=[1,2,3];
+  var release=JsonSerializer.Serialize(new{tag_name="v1.1",assets=new[]{new{name="h.ray-Setup-x64.exe",size=3,digest="sha256:"+Convert.ToHexString(SHA256.HashData(sample)),browser_download_url="https://github.com/swtomas/h.ray/releases/download/v1.1/h.ray-Setup-x64.exe"}}});
+  var asset=Updates.ReadAsset("1.1",release);
+  try{Updates.ReadAsset("1.2",release);throw new Exception("Wrong tag");}catch(InvalidDataException){}
+  void Copy(byte[] bytes)=>Updates.CopyVerified(new MemoryStream(bytes),Stream.Null,asset,new Progress<int>(),default).GetAwaiter().GetResult();
+  Copy(sample);
+  foreach(var bad in new byte[][]{[1,2],[1,2,4],[1,2,3,4]}){
+   try{Copy(bad);throw new Exception("Invalid download accepted");}catch(InvalidDataException){}
+  }
   var memory=new State{Feeds=[new Feed(),new Feed()],S=2};
   if(memory.PingOnOpen)throw new Exception("Ping default");
   memory.ChooseFeed(1);memory.S=3;memory.ChooseFeed(0);
@@ -59,7 +73,11 @@ class Tests{
   var described=Feed.Parse("""[{"remarks":"RU","meta":{"serverDescription":"YouTube без рекламы"},"outbounds":[{"protocol":"vless"}]}]""").Single();
   if(described.Info!="YouTube без рекламы")throw new Exception("Server description");
   using(var globe=new Globe{Size=new Size(400,400)})
-  using(var bitmap=new Bitmap(400,400)){globe.DrawToBitmap(bitmap,globe.ClientRectangle);}
+  using(var bitmap=new Bitmap(400,400)){
+   globe.SetOrigin((37,55));globe.FocusCountry(null,37,55);
+   Thread.Sleep(1700);globe.DrawToBitmap(bitmap,globe.ClientRectangle);
+   if(!Enumerable.Range(162,10).Any(y=>bitmap.GetPixel(200,y).B>200))throw new Exception("Short route invisible");
+  }
   var legacy=Feed.Parse("""[{"remarks":"Legacy","outbounds":[{"protocol":"vless","streamSettings":{"security":"tls","tlsSettings":{"serverName":"example.org"}},"settings":{"vnext":[{"address":"example.org","port":443,"users":[{"id":"d342223c-110b-4d5b-ab29-b7cf5085d971","encryption":"none"}]}]}}]}]""").Single();
   using(var check=Core.Run(Core.Build(new State(),legacy,33400,null).Item1,true)){check.WaitForExit();if(check.ExitCode!=0)throw new Exception("Legacy VLESS");}
   var server=Feed.Parse("""[{"remarks":"🇩🇪 Test","description":"Example","outbounds":[{"protocol":"freedom","tag":"proxy"}]}]""").Single();

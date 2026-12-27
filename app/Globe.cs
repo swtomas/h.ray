@@ -139,8 +139,8 @@ class Globe:Control{
   source=Current(time.ElapsedMilliseconds);
   holding=following=false;if(origin is {} pos)SetOrigin(pos);
   selected=lands.Find(l=>l.Code==code);
-  Vector3 end=Unit(lon,lat),start=origin is {} p?Unit(p.Lon,p.Lat):end;
-  route=origin.HasValue;
+  Vector3 end=Unit(lon,lat),start=home??end;
+  route=home.HasValue;
   // The midpoint faces the viewer. Rotate the projected great circle onto the horizontal axis.
   var mid=start+end;
   if(mid.LengthSquared()<1e-10f)mid=Vector3.Cross(end,Abs(end.Y)<.9?Vector3.UnitY:Vector3.UnitX);
@@ -266,11 +266,16 @@ class Globe:Control{
     return Vector3.Transform(new Vector3(MathF.Sin(a),0,MathF.Cos(a)),transform);
    }
    float wave=1-Abs(1-(float)(elapsed/3400%2));
-   int count=Max(3,(int)Round(Abs(halfSpan)*r*2/4.7f));
+   float length=Abs(halfSpan)*r*2;
+   // Lift short routes into a loop without moving either geographic endpoint.
+   float lift=Clamp(1-length/42,0,1);
+   int count=Max(3,(int)Round((length+lift*94)/4.7f));
    for(int i=1;i<count;i++){
     float t=(float)i/count;if(t>reveal)break;
     var pt=At(t);if(pt.Z<0)continue;
     float x=cx+r*pt.X,y=cy-r*pt.Y,pulse=MathF.Exp(-85*(t-wave)*(t-wave));
+    x-=MathF.CopySign(14*lift,halfSpan)*MathF.Sin(2*MathF.PI*t);
+    y-=17*lift*(1-MathF.Cos(2*MathF.PI*t));
     PaintDot(x,y,4+4*pulse,.12f+.12f*pulse,0x007aff,w,h);
     PaintDot(x,y,1.8f+.55f*pulse,1,0x238bff,w,h);
     PaintDot(x,y,2.25f,pulse,0xc3f5ff,w,h);

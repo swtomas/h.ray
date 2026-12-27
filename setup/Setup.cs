@@ -123,7 +123,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
    dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
    dynamic link=shell.CreateShortcut(shortcut);link.TargetPath=exe;link.WorkingDirectory=root;link.Save();
    using(var k=Registry.LocalMachine.CreateSubKey(uninstall)){
-    k.SetValue("DisplayName","h.ray");k.SetValue("DisplayIcon",exe);
+    k.SetValue("DisplayName","h.ray");k.SetValue("DisplayVersion",Application.ProductVersion);k.SetValue("DisplayIcon",exe);
     k.SetValue("UninstallString","\""+uninstaller+"\" /remove");
    }
    Environment.ExitCode=0;

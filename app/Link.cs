@@ -124,18 +124,32 @@ class Link{
   return sw.ElapsedMilliseconds;
  }
  public async Task<bool> Healthy(){if(Broken){Diagnostics.Write("Link lost; pipe closed="+closed?.IsCompleted+"; client exit="+(Child?.HasExited==true?Child.ExitCode:null));return false;}try{await Check(port-2);return true;}catch(Exception e){Diagnostics.Write("Health check"+Diagnostics.Error(e));return false;}}
- public static async Task<(double Lon,double Lat)?> LocateOrigin(){
-  try{
-   using var client=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(3)};
-   var g=JsonNode.Parse(await client.GetStringAsync("https://ipwho.is/"));
-   if(IPAddress.TryParse(g?["ip"]?.ToString(),out _)&&g["longitude"]!=null&&g["latitude"]!=null)
-    return ((double)g["longitude"],(double)g["latitude"]);
-  }catch(Exception e){Diagnostics.Write("Origin lookup"+Diagnostics.Error(e));}
+ internal static (double Lon,double Lat,string Code)? ParseGeo(string json){
+  var g=JsonNode.Parse(json);
+  if(g is not J||g["success"]?.ToString()=="false")return null;
+  var pair=g["loc"]?.ToString().Split(',');
+  bool Number(string value,out double n)=>double.TryParse(value,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out n);
+  if(!Number(pair?.ElementAtOrDefault(0)??g["latitude"]?.ToString(),out var lat)||lat is not (>=-90 and <=90)||
+     !Number(pair?.ElementAtOrDefault(1)??g["longitude"]?.ToString(),out var lon)||lon is not (>=-180 and <=180))return null;
+  return (lon,lat,(g["country_code"]??g["country"])?.ToString());
+ }
+ static async Task<(double Lon,double Lat,string Code)?> Lookup(HttpClient client){
+  client.MaxResponseContentBufferSize=65536;
+  foreach(var url in new[]{"https://ipwho.is/","https://ipinfo.io/json"}){
+   try{
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(3));
+    if(ParseGeo(await client.GetStringAsync(url,timeout.Token)) is {} point)return point;
+   }catch(Exception e){Diagnostics.Write("Geo lookup"+Diagnostics.Error(e));}
+  }
   return null;
  }
- public async Task<J> Geo(){
+ public static async Task<(double Lon,double Lat)?> LocateOrigin(){
+  using var client=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false});
+  return await Lookup(client) is {} p?(p.Lon,p.Lat):null;
+ }
+ public async Task<(double Lon,double Lat,string Code)?> Geo(){
   using var client=Via(port-2);
-  return (J)JsonNode.Parse(await client.GetStringAsync("https://ipwho.is/"));
+  return await Lookup(client);
  }
  readonly HashSet<int> ports=new();
  public async Task Ping(State s,Server server){

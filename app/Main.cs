@@ -1,6 +1,6 @@
 using static Globe;
 using System.ServiceProcess;
-class MainWindow:Form{
+partial class MainWindow:Form{
  readonly State s;
  readonly HomeCanvas globe;
  readonly Icon normal,connected;
@@ -112,6 +112,7 @@ class MainWindow:Form{
   f.Feeds();Save("feeds");
   state.Feeds[0].Servers[0]=new Server("🇷🇺 Россия","YouTube без рекламы",new J()){Ping="75 мс"};
   f.Home();f.uptime.Start();f.UpdatePower();f.globe.FocusCountry("RU",37,55,(-74,40));
+  f.OfferUpdate("1.1");Save("update");f.updatePanel.Dispose();
   var timing=new List<double>();
   using(var b=new Bitmap(f.globe.Width,f.globe.Height)){
    var frame=Stopwatch.StartNew();
@@ -168,6 +169,8 @@ class MainWindow:Form{
   foreach(ToolStripItem item in menu.Items){item.AutoSize=false;item.Size=new(180,34);}
   Disposed+=(_,_)=>{tips.Dispose();menu.Dispose();};
   tray=new(){Icon=Icon,Text="h.ray",Visible=true,ContextMenuStrip=menu};tray.DoubleClick+=(_,_)=>Restore();
+  Disposed+=(_,_)=>{lifetime.Cancel();lifetime.Dispose();};
+  tray.BalloonTipClicked+=(_,_)=>{Restore();if(updatePanel!=null)Home();};
   FormClosing+=(_,e)=>{if(!quit&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();return;}wanted=false;revision++;link.Close();tray.Dispose();};
   RefreshUI();
   var watch=new System.Windows.Forms.Timer{Interval=5000};int count=0;
@@ -191,6 +194,7 @@ class MainWindow:Form{
   _=Handle;
   BeginInvoke(async ()=>{
    if(preview||IsDisposed)return;
+   if(s.CheckUpdates)_=CheckUpdates(false);
    Locate();
    if((hidden||s.Connect)&&s.Selected()!=null)await Connect();
    else await PingSelected();
@@ -233,7 +237,8 @@ class MainWindow:Form{
    RefreshUI();uptime.Restart();UpdatePower();
    try{
     var g=await link.Geo();if(id!=revision)return;
-    globe.FocusCountry(g["country_code"]?.ToString(),(double)g["longitude"],(double)g["latitude"],start);
+    if(g is {} exit)globe.FocusCountry(exit.Code,exit.Lon,exit.Lat,start);
+    else{globe.Reset();Diagnostics.Write("Exit coordinates unavailable");}
    }catch(Exception geoError){if(id==revision)globe.Reset();Diagnostics.Write("Country lookup"+Diagnostics.Error(geoError));}
   }catch(Exception e){
    if(id!=revision){link.Close();return;}
@@ -399,6 +404,10 @@ class MainWindow:Form{
    Check("Запускать при входе в Windows",s.Start,v=>Startup(v,v&&s.StartInTray));
    var hiddenStart=Check("Запускать в трее",s.StartInTray,v=>Startup(v||s.Start,v));
    tips.SetToolTip(hiddenStart,"При входе в Windows подключиться к последнему серверу без показа окна");
+   Section($"Обновления · {Updates.Current}");
+   Check("Проверять обновления при запуске",s.CheckUpdates,v=>{s.CheckUpdates=v;Apply();});
+   Check("Системные уведомления об обновлениях",s.NotifyUpdates,v=>{s.NotifyUpdates=v;Apply();});
+   p.Controls.Add(Btn("Проверить обновления",()=>_=CheckUpdates(true)));
    Section("Соединение");
    mode=new ModeSelector(s.Mode,SetMode);p.Controls.Add(mode);
    Check("Подключаться к последнему серверу",s.Connect,v=>{s.Connect=v;Apply();});
