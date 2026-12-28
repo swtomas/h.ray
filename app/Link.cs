@@ -26,7 +26,7 @@ class Link{
    if(!cache.TryGetValue(host,out var ip)){
     var results=await resolve(host);
     var best=results.FirstOrDefault(x=>x.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork)??results.FirstOrDefault();
-    if(best==null)throw new Exception("DNS не вернул адрес сервера");
+    if(best==null)throw new Exception("Ошибка резолвинга: DNS не вернул адрес домена.");
     cache[host]=ip=best.ToString();
    }
    if(stream?["security"]?.ToString() is "tls" or "reality"){
