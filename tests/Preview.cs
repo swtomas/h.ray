@@ -1,7 +1,8 @@
 partial class MainWindow
 {
-    static void Preview()
+    internal static void Preview()
     {
+        Directory.CreateDirectory("tests/output");
         ApplicationConfiguration.Initialize();
         var state = new State();
         state.Feeds.Add(new Feed { Title = "⚡ h.ray  /  Premium", Note = "🌍 Доступ к серверам в Европе и России.\nПодключение до пяти устройств. 🚀", Usage = "download=53687091200; total=107374182400; expire=1816941600", Hours = 6, Servers = [new Server("🇸🇪 Швеция", "Стокгольм · основной сервер", new J()) { Ping = "48 мс" }, new Server("🇳🇱 Нидерланды", "vless · xhttp · tls", new J()) { Ping = "76 мс" }] });
@@ -23,7 +24,7 @@ partial class MainWindow
         {
             f.CreateControl(); f.PerformLayout();
             using var bitmap = new Bitmap(f.Width, f.Height); f.DrawToBitmap(bitmap, new Rectangle(Point.Empty, f.Size));
-            bitmap.Save("app/obj/" + name + ".png");
+            bitmap.Save("tests/output/" + name + ".png");
         }
         using var heading = Typography.Create(12, true);
         if (f.Font.Name != "Segoe UI" || heading.Name != "Segoe UI Semibold")
@@ -43,7 +44,7 @@ partial class MainWindow
         trayMenu.Opacity = 0;
         trayMenu.Show(f, 0, 0);
         trayMenu.PerformLayout();
-        using (var b = new Bitmap(trayMenu.Width, trayMenu.Height)) { trayMenu.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save("app/obj/tray.png"); }
+        using (var b = new Bitmap(trayMenu.Width, trayMenu.Height)) { trayMenu.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save("tests/output/tray.png"); }
         if (trayMenu.Width >= f.LogicalToDeviceUnits(180) || trayMenu.Items[^1].Bounds.Bottom > trayMenu.Height)
             throw new Exception("Tray menu size");
         trayMenu.Close();
@@ -165,6 +166,16 @@ partial class MainWindow
         routes = f.page.Controls.OfType<RouteEditor>().Single();
         if (routes.Rows.Count != 2) throw new Exception("Discard draft");
         f.page.MoveBy(routes.Top - 8); Save("routing-saved");
+        var before = routes.Draft;
+        try { routes.ImportRules(new StringReader("DOMAIN,ok.org,VPN\nBAD,foo,VPN")); throw new Exception("Invalid import accepted"); }
+        catch (ArgumentException) { }
+        if (!routes.Draft.Rules.SequenceEqual(before.Rules)) throw new Exception("Partial import");
+        string file = "GEOSITE,google,VPN\nDOMAIN-SUFFIX,example.org,DIRECT\nMATCH,REJECT";
+        routes.ImportRules(new StringReader(file));
+        routes.ImportRules(new StringReader(file));
+        if (routes.Draft.Rules.Length != 3 || routes.Draft.Fallback != RouteTarget.Block || state.Routing.Rules.Length != 2)
+            throw new Exception("Draft import");
+        Save("imported");
         f.SetMode(1);
         if (Diagnostics.Classify("Failed to open Wintun secret.example").Contains("secret")) throw new Exception("Log filter");
         f.settings.PerformClick();
@@ -188,6 +199,8 @@ partial class MainWindow
             timing.Sort(); Console.WriteLine($"Render ms p50={timing[62]:F2} p95={timing[118]:F2} max={timing[^1]:F2}");
         }
         f.UpdatePower(); if (f.tray.Icon != f.connected || f.Icon != f.connected) throw new Exception("Badge"); Save("connected");
+        var power = f.home.Controls.OfType<SoftButton>().Single();
+        if (!power.Text.StartsWith("Подключено • ") || power.Width != 316) throw new Exception("Connection button");
         f.home.PendingExit(); Pump(100); Save("pending");
         f.home.SetExit(new("203.0.113.25", "RU")); Pump(100); Save("same");
         f.home.Aim(new Point(f.home.Width / 2, f.home.Height / 6));

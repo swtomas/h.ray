@@ -2,6 +2,14 @@ using System.Drawing.Drawing2D;
 static class Theme
 {
     public static readonly Color Bg = Color.FromArgb(25, 25, 25);
+    public static void DrawArrow(Graphics g, int x, int y, int direction, Color color)
+    {
+        using var pen = new Pen(color, 1.8f)
+            { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.DrawLine(pen, x, y - 6, x, y + 6);
+        g.DrawLines(pen, new Point[] { new(x - 5, y + direction), new(x, y + direction * 6), new(x + 5, y + direction) });
+    }
+
     public static readonly Color Surface = Color.FromArgb(43, 43, 43);
 }
 
@@ -70,12 +78,18 @@ class SoftButton : Button
                             for (int x = -3; x <= 3; x += 6)
                                 g.FillEllipse(dots, x - 1.5f, y - 1.5f, 3, 3);
                     break;
+                case "import":
+                case "export":
                 case "power":
                     g.ResetTransform();
                     int xCenter = (Width - TextRenderer.MeasureText(Text, Font).Width) / 2 - 9;
                     int yCenter = Height / 2;
-                    g.DrawArc(pen, xCenter - 7, yCenter - 7, 14, 14, -60, 300);
-                    g.DrawLine(pen, xCenter, yCenter - 8, xCenter, yCenter - 1);
+                    if (Glyph == "power")
+                    {
+                        g.DrawArc(pen, xCenter - 7, yCenter - 7, 14, 14, -60, 300);
+                        g.DrawLine(pen, xCenter, yCenter - 8, xCenter, yCenter - 1);
+                    }
+                    else Theme.DrawArrow(g, xCenter, yCenter, Glyph == "import" ? 1 : -1, fg);
                     TextRenderer.DrawText(g, Text, Font, new Rectangle(24, 0, Width - 24, Height), fg, flags);
                     break;
                 case "ping":
@@ -103,116 +117,6 @@ class SoftButton : Button
         {
             using var focus = new Pen(Color.FromArgb(150, fg));
             g.DrawRoundedRectangle(focus, new Rectangle(3, 3, Width - 7, Height - 7), new Size(8, 8));
-        }
-    }
-}
-class FeedCard : Panel
-{
-    readonly Feed item;
-    readonly State state;
-    readonly HomeCanvas home;
-    const int Row = 56;
-    int header, hover = -1;
-    bool open;
-    readonly Action<Server> select;
-    readonly string note;
-    readonly Font title = Typography.Create(13, true), small = Typography.Create(9);
-    RichLabel description, heading;
-    public FeedCard(Feed feed, State state, HomeCanvas home, bool open, Action<bool> toggle, Action<Server> select, Func<Task> ping, Action refresh, Action remove)
-    {
-        DoubleBuffered = true; item = feed; this.state = state; this.home = home; this.open = open; this.select = select; Cursor = Cursors.Hand; Width = 400; Margin = new(3, 8, 3, 6);
-        BackColor = Color.FromArgb(36, 36, 36);
-        note = string.IsNullOrWhiteSpace(item.Note) ? "Нет описания" : item.Note.Trim();
-        Font = Typography.Create(10);
-        void Fit()
-        {
-            description = new RichLabel(note, Font, Math.Max(60, Width - 40), true);
-            heading = new RichLabel(item.Title, title, Width - 178);
-            header = description.Height + 176;
-            Height = header + (this.open ? item.Servers.Count * Row + 10 : 0);
-        }
-        int previousWidth = Width;
-        SizeChanged += (_, _) => { if (Width != previousWidth) { previousWidth = Width; Fit(); } };
-        Fit();
-        Disposed += (_, _) => { title.Dispose(); small.Dispose(); };
-        var arrow = new SoftButton { BackColor = BackColor, ForeColor = Color.White, Bounds = new(12, 14, 32, 32) };
-        void UpdateArrow()
-        {
-            arrow.Glyph = this.open ? "collapse" : "expand";
-            arrow.AccessibleName = this.open ? "Свернуть серверы" : "Раскрыть серверы";
-            arrow.Invalidate();
-        }
-        arrow.Click += (_, _) =>
-        {
-            this.open = !this.open; hover = -1;
-            UpdateArrow(); Fit(); toggle(this.open); Invalidate();
-        };
-        Controls.Add(arrow); UpdateArrow();
-        SoftButton Tool(string glyph, string label, int right, Action click = null)
-        {
-            var b = new SoftButton { Glyph = glyph, AccessibleName = label, BackColor = BackColor, ForeColor = Color.Silver, Bounds = new(Width - right, 14, 32, 32), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            if (click != null) b.Click += (_, _) => click();
-            Controls.Add(b);
-            var tip = new ToolTip(); tip.SetToolTip(b, label); b.Disposed += (_, _) => tip.Dispose();
-            return b;
-        }
-        var gauge = Tool("ping", "Измерить задержку серверов", 120);
-        gauge.Click += async (_, _) =>
-        {
-            gauge.Enabled = false;
-            try { await ping(); }
-            finally { if (!gauge.IsDisposed) gauge.Enabled = true; }
-        };
-        Tool("refresh", "Обновить", 84, refresh); Tool("delete", "Удалить", 48, remove);
-        AccessibleName = item.Title; TabStop = true;
-    }
-    int Hit(int y) => open && y >= header && y < header + Row * item.Servers.Count ? (y - header) / Row : -1;
-    protected override void OnMouseMove(MouseEventArgs e)
-    {
-        int index = Hit(e.Y);
-        if (index != hover) { hover = index; Invalidate(); }
-        base.OnMouseMove(e);
-    }
-    protected override void OnMouseLeave(EventArgs e) { hover = -1; Invalidate(); base.OnMouseLeave(e); }
-    protected override void OnMouseClick(MouseEventArgs e)
-    {
-        if (e.Button == MouseButtons.Left) select(item.Servers.ElementAtOrDefault(Hit(e.Y)));
-        base.OnMouseClick(e);
-    }
-    protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode is Keys.Space or Keys.Enter) select(null); base.OnKeyDown(e); }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics; g.Clear(Parent.BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = new GraphicsPath(); path.AddRoundedRectangle(new Rectangle(1, 1, Width - 3, Height - 3), new Size(36, 36));
-        bool active = state.Current() == item;
-        using var bg = new SolidBrush(BackColor);
-        g.FillPath(bg, path);
-        if (Focused && ShowFocusCues) g.DrawPath(Pens.Gray, path);
-        var muted = Color.FromArgb(174, 174, 174); var data = item.Details();
-        const TextFormatFlags line = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
-        void Print(string t, Font font, int top, int width, Color color, bool right = false) => TextRenderer.DrawText(g, t, font, new Rectangle(18, top, width, 24), color, line | (right ? TextFormatFlags.Right : 0));
-        heading.Draw(g, new Rectangle(48, 16, Width - 178, 26), Color.White);
-        Print(data.Expiry, small, 41, Width - 36, muted);
-        description.Draw(g, new Rectangle(20, 74, Width - 40, description.Height), Color.Gainsboro);
-        int y = header - 88;
-        Print("Трафик", small, y, 62, muted); Print(data.Traffic, small, y, Width - 36, Color.White, true);
-        g.FillRectangle(Brushes.DimGray, 20, y + 30, Width - 40, 3);
-        if (data.Fraction > 0) g.FillRectangle(Brushes.White, 20, y + 30, (float)((Width - 40) * data.Fraction), 3);
-        Print($"Автообновление: {item.Hours} ч", small, y + 45, 230, muted);
-        Print((Width < 320 ? "× " : "Серверов: ") + item.Servers.Count, small, y + 45, Width - 36, Color.Silver, true);
-        if (!open) return;
-        g.DrawLine(Pens.DimGray, 20, header - 4, Width - 20, header - 4);
-        for (int i = Math.Max(0, (e.ClipRectangle.Top - header) / Row); i < item.Servers.Count; i++)
-        {
-            int top = header + i * Row;
-            if (top >= e.ClipRectangle.Bottom) break;
-            bool selected = active && i == state.S;
-            if (selected || hover == i)
-            {
-                using var highlight = new SolidBrush(selected ? Color.FromArgb(65, 65, 65) : Theme.Surface);
-                g.FillRoundedRectangle(highlight, new Rectangle(8, top + 1, Width - 16, Row - 2), new Size(14, 14));
-            }
-            home.DrawRow(g, item.Servers[i], top, Width);
         }
     }
 }

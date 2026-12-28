@@ -17,8 +17,7 @@ partial class MainWindow : Form
     public static string Duration(TimeSpan t) => (t.TotalHours >= 1 ? $"{(int)t.TotalHours:00}:" : "") + $"{t.Minutes:00}:{t.Seconds:00}";
     void UpdatePower()
     {
-        if (uptime.IsRunning) home.SetStatus(Duration(uptime.Elapsed));
-        string label = uptime.IsRunning ? "Подключено" : wanted ? "Подключение..." : "Подключиться";
+        string label = uptime.IsRunning ? $"Подключено • {Duration(uptime.Elapsed)}" : wanted ? "Подключение..." : "Подключиться";
         home.SetPower(label);
         var icon = uptime.IsRunning ? connected : normal;
         if (Icon != icon) Icon = tray.Icon = icon;
@@ -39,10 +38,6 @@ partial class MainWindow : Form
     static void Main(string[] args)
     {
         if (args.Contains("--service")) { ServiceBase.Run(new Agent()); return; }
-        if (args.Contains("--profiles")) { Tests.Profiles(); return; }
-        if (args.Contains("--preview")) { Preview(); return; }
-        if (args.Contains("--offline")) { Tests.Offline(); return; }
-        if (args.Contains("--test")) { Tests.Run(); return; }
         bool login = args.Contains("--login");
         using var restore = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\h.ray-restore");
         using var single = new Mutex(true, @"Local\h.ray-main", out var first); if (!first) { if (!login) restore.Set(); return; }
@@ -63,18 +58,21 @@ partial class MainWindow : Form
         }
         catch (Exception e) { MessageBox.Show(e.Message, "h.ray"); }
     }
-    static SoftButton Btn(string title, Action click, int width = 400, bool primary = false)
+    static SoftButton Btn(string title, Action click, bool primary = false)
     {
-        var b = new SoftButton { Text = title, Width = width, Height = 44, BackColor = primary ? Color.White : Color.FromArgb(42, 42, 42), ForeColor = primary ? Bg : Color.White, AutoEllipsis = true };
+        var b = new SoftButton { Text = title, Width = 400, Height = 44, BackColor = primary ? Color.White : Color.FromArgb(42, 42, 42), ForeColor = primary ? Bg : Color.White, AutoEllipsis = true };
         b.Click += (_, _) => click(); return b;
     }
     static Label Txt(string text, int h = 32) => new() { Text = text, Width = 400, Height = h, ForeColor = Color.Silver, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
     void Home()
     {
-        page?.Dispose(); page = null;
-        left.Visible = home.Visible = true;
-        settings.Text = "Настройки";
-        LayoutStage(); RefreshUI();
+        SwapPage(() =>
+        {
+            page?.Dispose(); page = null;
+            left.Visible = home.Visible = true;
+            settings.Text = "Настройки";
+            LayoutStage(); RefreshUI();
+        });
     }
     void LayoutStage()
     {
@@ -314,14 +312,36 @@ partial class MainWindow : Form
         page.Left = (stage.Width - page.Width) / 2;
         page.Fit();
     }
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+    void SwapPage(Action change)
+    {
+        const int WM_SETREDRAW = 0x000B;
+        bool freeze = stage.Visible && stage.IsHandleCreated;
+        if (freeze) SendMessage(stage.Handle, WM_SETREDRAW, 0, 0);
+        try { change(); }
+        finally
+        {
+            if (freeze) SendMessage(stage.Handle, WM_SETREDRAW, 1, 0);
+            stage.Invalidate(true);
+        }
+    }
     void Sheet(string title, Action<FlowLayoutPanel> fill)
     {
-        page?.Dispose(); left.Visible = home.Visible = false;
-        settings.Text = "Назад";
-        var p = page = new ScrollPage { Anchor = AnchorStyles.Top | AnchorStyles.Left, FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 428, Height = stage.Height, Left = (stage.Width - 428) / 2 };
-        stage.Controls.Add(p);
-        var h = Txt(title, 45); h.ForeColor = Color.White; h.Font = Typography.Create(16, true); p.Controls.Add(h);
-        fill(p); FitPage();
+        var next = new ScrollPage { FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 530 };
+        next.SuspendLayout();
+        var h = Txt(title, 45); h.ForeColor = Color.White; h.Font = Typography.Create(16, true);
+        next.Controls.Add(h);
+        fill(next);
+        SwapPage(() =>
+        {
+            page?.Dispose();
+            page = next;
+            stage.Controls.Add(next);
+            next.ResumeLayout(false);
+            FitPage();
+            left.Visible = home.Visible = false;
+            settings.Text = "Назад";
+        });
     }
     async Task<bool> Import(string url, bool silent = false)
     {
@@ -383,7 +403,7 @@ partial class MainWindow : Form
             while (p.Controls.Count > 1) p.Controls[1].Dispose();
             foreach (var item in s.Feeds)
             {
-                var card = new FeedCard(item, s, home, expanded.Contains(item.Url), open =>
+                var card = new FeedCard(item, s, expanded.Contains(item.Url), open =>
                 {
                     if (open) expanded.Add(item.Url); else expanded.Remove(item.Url);
                     LayoutStage();

@@ -12,6 +12,8 @@ sealed class RouteEditor : Panel
     readonly Label outside = new() { Text = "Вне правил", TextAlign = ContentAlignment.MiddleLeft };
     readonly SoftButton fallback = new() { AccessibleName = "Вне правил" };
     readonly SoftButton save = new() { Text = "Сохранить", BackColor = Color.White, ForeColor = Theme.Bg };
+    readonly SoftButton import = new() { Text = "Импорт", Glyph = "import", BackColor = Theme.Surface };
+    readonly SoftButton export = new() { Text = "Экспорт", Glyph = "export", BackColor = Theme.Surface };
     readonly Label status = new() { TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
     readonly Action fitPage;
     readonly Action<RoutePlan> commit;
@@ -42,7 +44,7 @@ sealed class RouteEditor : Panel
         Width = 480;
         BackColor = Color.FromArgb(34, 34, 34);
         Margin = new(3, 6, 3, 6);
-        Controls.AddRange([title, edit, add, order, outside, fallback, save, status]);
+        Controls.AddRange([title, edit, add, order, outside, fallback, save, import, export, status]);
         foreach (var rule in plan.Rules) Insert(rule);
         target = plan.Fallback;
         saved = Draft;
@@ -54,6 +56,8 @@ sealed class RouteEditor : Panel
         add.Click += (_, _) => AddRule();
         edit.Click += (_, _) => Edit(!editing);
         save.Click += async (_, _) => await Save();
+        import.Click += (_, _) => ImportFile();
+        export.Click += (_, _) => ExportFile();
         scroll.Tick += (_, _) => MoveDrag();
         Disposed += (_, _) => scroll.Dispose();
         Resize += (_, _) => Arrange();
@@ -200,7 +204,9 @@ sealed class RouteEditor : Panel
             save.Visible = showSave;
             if (showSave) save.Bounds = new(pad, fallback.Bottom + 14, w, 44);
             int bottom = showSave ? save.Bottom : fallback.Bottom;
-            status.Bounds = new(pad, bottom + 4, w, status.Text == "" ? 0 : Math.Max(30, TextRenderer.MeasureText(status.Text, Font, new Size(w, 0), TextFormatFlags.WordBreak).Height + 6));
+            import.Bounds = new(pad, bottom + 12, (w - 10) / 2, 42);
+            export.Bounds = new(import.Right + 10, import.Top, pad + w - import.Right - 10, 42);
+            status.Bounds = new(pad, import.Bottom + 4, w, status.Text == "" ? 0 : Math.Max(30, TextRenderer.MeasureText(status.Text, Font, new Size(w, 0), TextFormatFlags.WordBreak).Height + 6));
             Height = status.Bottom + 11;
         }
         finally { arranging = false; }
@@ -212,6 +218,58 @@ sealed class RouteEditor : Panel
         status.Text = text;
         Reflow();
         Reveal(status);
+    }
+
+    const string FileFilter = "Правила h.ray (*.rules)|*.rules|Текстовые файлы (*.txt)|*.txt|Все файлы (*.*)|*.*";
+
+    void ImportFile()
+    {
+        using var dialog = new OpenFileDialog { Filter = FileFilter, Title = "Импорт правил" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            using var input = RouteFile.Open(dialog.FileName);
+            ImportRules(input);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Message("Ошибка импорта. " + e.Message, true);
+        }
+    }
+
+    internal void ImportRules(TextReader input)
+    {
+        var result = RouteFile.Import(Draft, input);
+        bool changed = result.Added.Length != 0 || target != result.Fallback;
+        if (changed)
+        {
+            SuspendLayout();
+            try
+            {
+                foreach (var rule in result.Added) Insert(rule);
+                target = result.Fallback;
+                Edit(true);
+            }
+            finally { ResumeLayout(); }
+        }
+        string summary = $"Добавлено правил — {result.Added.Length}. Пропущено дублей — {result.Skipped}.";
+        Message(summary + (changed ? " Проверьте и сохраните изменения." : ""), false);
+    }
+
+    void ExportFile()
+    {
+        try
+        {
+            string text = RouteFile.Export(Draft);
+            using var dialog = new SaveFileDialog { Filter = FileFilter, Title = "Экспорт правил", FileName = "h.ray.rules", DefaultExt = "rules" };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            File.WriteAllText(dialog.FileName, text);
+            Message("Правила экспортированы", false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Message("Ошибка экспорта. " + e.Message, true);
+        }
     }
 
     internal async Task Save()

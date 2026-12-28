@@ -41,7 +41,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
    }
   }
  }
- static void Wizard(bool preview){
+ static void Wizard(){
   Application.EnableVisualStyles();
   using(var f=new Form()){
    f.Text="Установка h.ray";f.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -84,11 +84,6 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
     busy=false;progress.Visible=false;next.Enabled=cancel.Enabled=true;
     heading.Text="Установка не завершена";text.Text="Повторите попытку и подтвердите запрос Windows.";next.Text="Повторить";
    };
-   if(preview){
-    f.ShowInTaskbar=false;f.Opacity=0;f.Show();finish();
-    using(var b=new Bitmap(f.Width,f.Height)){f.DrawToBitmap(b,new Rectangle(Point.Empty,f.Size));b.Save("app/obj/setup.png");}
-    return;
-   }
    Application.Run(f);
   }
  }
@@ -96,7 +91,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
   #if REMOVE
   bool remove=true;
 #else
-  if(args.Length!=1||args[0]!="--install"){Wizard(args.Length==1&&args[0]=="--preview");return;}
+  if(args.Length!=1||args[0]!="--install"){Wizard();return;}
   bool remove=false;
 #endif
   if(remove&&MessageBox.Show("Удалить h.ray и службу? Подписки сохранятся.","h.ray",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
@@ -134,6 +129,9 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
      entry.ExtractToFile(dest,true);manifest.WriteLine(entry.FullName);
     }
    }
+   // Remove only retired assets shipped by earlier versions.
+   foreach(string old in new[]{@"emoji\fluent.dat",@"emoji\LICENSE",@"fonts\OFL.txt","world.json"})
+    if(File.Exists(Path.Combine(root,old)))File.Delete(Path.Combine(root,old));
    var uninstaller=Path.Combine(root,"Uninstall.exe");
 
    Sc((exists?"config":"create")+" hray binPath= \"\\\""+exe+"\\\" --service\" start= auto DisplayName= \"h.ray TUN\"");

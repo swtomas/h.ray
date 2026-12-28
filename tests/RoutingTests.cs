@@ -9,8 +9,51 @@ static class RoutingTests
         if (test.ExitCode != 0) throw new Exception("Xray rejected " + config["routing"]);
     }
 
+    static void RuleFiles()
+    {
+        var empty = new RoutePlan([], RouteTarget.Vpn);
+        var rules = RouteRule.Fields.Select(kv => new RouteRule(kv.Key, kv.Value, RouteTarget.Direct)).ToList();
+        rules.Add(new("domain", "full:site.org", RouteTarget.Vpn));
+        rules.Add(new("domain", "regexp:^Foo$,keyword:abc", RouteTarget.Block));
+        rules.Add(new("attrs", "id=3,other=abc", RouteTarget.Direct));
+        var plan = new RoutePlan(rules.ToArray(), RouteTarget.Block);
+        string file = RouteFile.Export(plan);
+        var read = RouteFile.Import(empty, new StringReader(file));
+        if (read.Added.Length != rules.Count || read.Fallback != plan.Fallback ||
+            !JsonNode.DeepEquals(plan.Compile(new J { ["outboundTag"] = "vpn" }, "d", "b"), new RoutePlan(read.Added, read.Fallback).Compile(new J { ["outboundTag"] = "vpn" }, "d", "b")))
+            throw new Exception("Rules did not round-trip");
+        var second = RouteFile.Import(plan, new StringReader(file));
+        if (second.Added.Length != 0 || second.Skipped == 0) throw new Exception("Repeated import");
+
+        var merge = RouteFile.Import(plan, new StringReader("""
+            # Mix new values with existing ones
+            rules:
+              - DOMAIN-SUFFIX,EXAMPLE.ORG,new.org,new.org,DIRECT
+              - IP-CIDR,192.0.2.1/32,DIRECT
+              - PROCESS-NAME,chrome,DIRECT
+              - GEOSITE,GOOGLE,VPN
+              - GEOSITE,google,VPN
+              - GEOIP,ru,REJECT
+            """));
+        if (merge.Skipped != 5 || merge.Added.Length != 3 || merge.Added[0].Value != "new.org" ||
+            merge.Added[1].Target != RouteTarget.Vpn || merge.Fallback != RouteTarget.Block)
+            throw new Exception("Merge and deduplication");
+        foreach (var bad in new[] { "DST-PORT,65536,VPN", "WEBHOOK,test,DIRECT", "MATCH,VPN\nMATCH,DIRECT",
+            "DOMAIN-SUFFIX,test.org,", "GEOIP,unknown-geoip,VPN", "NETWORK,,tcp,DIRECT", "# only comments" })
+        {
+            try { RouteFile.Import(empty, new StringReader(bad)); }
+            catch (ArgumentException) { continue; }
+            throw new Exception("Invalid import accepted");
+        }
+        var many = string.Join('\n', Enumerable.Range(1, RoutePlan.MaxRules + 1).Select(i => $"DST-PORT,{i},VPN"));
+        try { RouteFile.Import(empty, new StringReader(many)); }
+        catch (ArgumentException) { return; }
+        throw new Exception("Import limit");
+    }
+
     public static void Run()
     {
+        RuleFiles();
         var old = new State
         {
             Apps = "chrome.exe",

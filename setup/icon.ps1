@@ -36,7 +36,6 @@ foreach($n in $sizes){
  $g.InterpolationMode='HighQualityBicubic';$g.PixelOffsetMode='HighQuality';$g.DrawImage($img,0,0,$n,$n);$g.Dispose()
  $pos=$frames.Length
  $bytes=[IO.MemoryStream]::new();$dst.Save($bytes,[Drawing.Imaging.ImageFormat]::Png)
- if(!$Installer -and $n -eq 256){[IO.File]::WriteAllBytes("$PSScriptRoot\..\app\shield.png",$bytes.ToArray())}
  $ico.Write([byte]($n%256));$ico.Write([byte]($n%256));$ico.Write([uint16]0);$ico.Write([uint16]1);$ico.Write([uint16]32)
  $ico.Write([uint32]$bytes.Length);$ico.Write([uint32](6+16*$sizes.Count+$pos))
  $bytes.WriteTo($frames);$bytes.Dispose();$img.Dispose();$dst.Dispose()

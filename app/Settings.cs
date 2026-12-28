@@ -114,7 +114,7 @@ partial class MainWindow
             Check("Переходить к следующему при сбое", s.Switch, v => { s.Switch = v; Apply(); });
             Check("Kill Switch при переподключении TUN", s.Kill, v => { s.Kill = v; Apply(s.Mode != 1); });
             Section("Пинг");
-            Check("Проверять при открытии списка", s.PingOnOpen, v => { s.PingOnOpen = v; Apply(); });
+            Check("Проверять при раскрытии подписки", s.PingOnOpen, v => { s.PingOnOpen = v; Apply(); });
             Check("Параллельный пинг", s.ParallelPing, v => { s.ParallelPing = v; Apply(); });
             Check("Keepalive-пинг", s.KeepAlive, v => { s.KeepAlive = v; Apply(); });
             p.Controls.Add(Txt("Показывает наиболее точный результат. Пинг идет по заранее установленному соединению.", 46));

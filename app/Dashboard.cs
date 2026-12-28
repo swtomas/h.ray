@@ -1,8 +1,15 @@
 using System.Drawing.Drawing2D;
 using static System.Math;
 
-sealed partial class HomeCanvas
+sealed class HomeCanvas : Control
 {
+    readonly Font title = Typography.Create(11, true), small = Typography.Create(9);
+    readonly SoftButton power = new()
+    {
+        Glyph = "power", Text = "Подключиться",
+        BackColor = Color.White, ForeColor = Theme.Bg
+    };
+
     readonly ParticleFlag flag = new();
     readonly System.Windows.Forms.Timer frames = new() { Interval = 15 };
     Point? pointer;
@@ -17,6 +24,7 @@ sealed partial class HomeCanvas
     Bitmap directFlag, exitFlag;
     Traffic? directRate, vpnRate;
 
+    int PanelWidth => Max(1, Min(316, Width - 24));
     int PanelBottom => power.Top - 12;
     Rectangle FlagBounds => new(0, 0, Width, Max(0, Min((int)(Height * .37), PanelBottom - 172)));
     Rectangle PanelBounds
@@ -24,11 +32,32 @@ sealed partial class HomeCanvas
         get
         {
             int height = Min(300, PanelBottom - FlagBounds.Bottom - 6);
-            int width = Min(316, Width - 24);
-            return new((Width - width) / 2, PanelBottom - height, width, height);
+            return new(power.Left, PanelBottom - height, PanelWidth, height);
         }
     }
 
+    public event Action Toggle;
+    public HomeCanvas()
+    {
+        DoubleBuffered = true; ResizeRedraw = true; BackColor = Theme.Bg;
+        power.Font = title;
+        frames.Tick += (_, _) => Invalidate(FlagBounds);
+        VisibleChanged += (_, _) => { if (!Visible) { frames.Stop(); pointer = null; } };
+        Controls.Add(power);
+        power.Click += (_, _) => Toggle?.Invoke();
+        Resize += (_, _) =>
+        {
+            int w = PanelWidth;
+            power.Bounds = new((Width - w) / 2, Height - 54, w, 44);
+        };
+    }
+    public void SetPower(string text) => power.Text = text;
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        Aim(FlagBounds.Contains(e.Location) ? e.Location : null);
+    }
+    protected override void OnMouseLeave(EventArgs e) { Aim(null); base.OnMouseLeave(e); }
     internal void Aim(Point? point)
     {
         if (point == pointer) return;
@@ -88,7 +117,7 @@ sealed partial class HomeCanvas
         using var fill = new SolidBrush(Theme.Surface);
         g.FillRoundedRectangle(fill, new Rectangle(box.Left, box.Top, box.Width - 1, box.Height - 1), new Size(26, 26));
         int left = box.Left + 16, right = box.Right - 16, width = right - left;
-        int footer = Clamp(box.Height / 6, 32, 46);
+        int footer = status.Length == 0 ? 0 : Clamp(box.Height / 6, 32, 46);
         int ipRow = Max(28, (int)((box.Height - footer) * .21));
         int rateRow = (box.Height - footer - 2 * ipRow) / 2;
         bool compact = box.Height < 205 || width < 255;
@@ -128,10 +157,7 @@ sealed partial class HomeCanvas
             void Value(int x, double? speed, int direction)
             {
                 int mid = y + h + h / 2 - (compact ? 1 : 3);
-                using var arrow = new Pen(direction > 0 ? Color.FromArgb(117, 204, 255) : Color.FromArgb(126, 223, 186), 1.8f)
-                    { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-                g.DrawLine(arrow, x + 7, mid - 6, x + 7, mid + 6);
-                g.DrawLines(arrow, new Point[] { new(x + 2, mid + direction), new(x + 7, mid + direction * 6), new(x + 12, mid + direction) });
+                Theme.DrawArrow(g, x + 7, mid, direction, direction > 0 ? Color.FromArgb(117, 204, 255) : Color.FromArgb(126, 223, 186));
                 TextRenderer.DrawText(g, Speed(speed), compact ? small : title, new Rectangle(x + 21, mid - h / 2, width / 2 - 21, h), Color.White, line);
             }
             Value(left, rate?.Down, 1);
@@ -146,8 +172,19 @@ sealed partial class HomeCanvas
         Rates(y, "Скорость через VPN", vpnRate);
         Divider(y += rateRow);
         Rates(y, "Скорость напрямую", directRate);
+        if (footer == 0) return;
         Divider(y += rateRow);
-        TextRenderer.DrawText(g, status == "" ? "00:00" : status, status.Length > 10 ? small : title,
-            new Rectangle(left, y, width, footer), status == "" ? Color.Silver : Color.White, line | TextFormatFlags.HorizontalCenter);
+        TextRenderer.DrawText(g, status, small, new Rectangle(left, y, width, footer), Color.Salmon, line | TextFormatFlags.HorizontalCenter);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (Width >= 54) DrawDashboard(e.Graphics, e.ClipRectangle);
+    }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { frames.Dispose(); directFlag?.Dispose(); exitFlag?.Dispose(); title.Dispose(); small.Dispose(); }
+        base.Dispose(disposing);
     }
 }

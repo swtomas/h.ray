@@ -73,13 +73,14 @@ record RouteRule(string Kind, string Value, RouteTarget Target)
         return attrs;
     }
 
-    // Only these typed conditions may cross into the privileged TUN configuration.
-    public J Condition()
+    internal string[] Values() => Value.Split([',', '\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    internal (string Field, string[] Raw, string[] Normalized) Normalize()
     {
         if (Kind == "Xray") throw new ArgumentException("Перенесите старое правило в блоки или удалите его");
         if (!Enum.IsDefined(Target) || !Supported(Kind) || Value == null || Value.Length > 16384)
             throw new ArgumentException("Проверьте тип и длину правила");
-        var values = Value.Split([',', '\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var values = Values();
         if (values.Length == 0) throw new ArgumentException("Введите значение");
         var field = Kind switch { "geosite" => "domain", "geoip" => "ip", _ => Kind };
         string ConvertValue(string v) => Kind switch
@@ -94,7 +95,14 @@ record RouteRule(string Kind, string Value, RouteTarget Target)
             "protocol" => v.ToLowerInvariant() is "http" or "tls" or "quic" or "bittorrent" ? v.ToLowerInvariant() : throw new ArgumentException("Допустимы http, tls, quic и bittorrent"),
             _ => v
         };
-        var parts = values.Select(ConvertValue).Distinct().ToArray();
+        return (field, values, values.Select(ConvertValue).ToArray());
+    }
+
+    // Only these typed conditions may cross into the privileged TUN configuration.
+    public J Condition()
+    {
+        var (field, _, normalized) = Normalize();
+        var parts = normalized.Distinct().ToArray();
         JsonNode content = field switch
         {
             "attrs" => Attributes(parts),

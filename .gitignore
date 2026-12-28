@@ -40,3 +40,4 @@ state.bin*
 /logs/
 /setup/Version.g.cs
 /setup/installer.ico
+/tests/output/
