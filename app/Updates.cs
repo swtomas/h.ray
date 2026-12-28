@@ -9,9 +9,14 @@ static class Updates{
   if(text.Length>32||!Version.TryParse(text,out var v)||v.ToString()!=text)throw new InvalidDataException();
   return new(v.Major,v.Minor,Math.Max(0,v.Build),Math.Max(0,v.Revision));
  }
+ internal static bool IsNewer(string stable,string installed){
+  var parts=installed.Split("-beta.",2);
+  int order=Number(stable).CompareTo(Number(parts[0]));
+  return order>0 || (order==0 && parts.Length==2);
+ }
  public static async Task<string> Check(CancellationToken token){
   var value=(await http.GetStringAsync($"https://raw.githubusercontent.com/{Repo}/main/version.txt",token)).Trim();
-  return Number(value)>Number(Current)?value:null;
+  return IsNewer(value,Current)?value:null;
  }
  internal record Asset(string Url,long Size,string Digest);
  internal static Asset ReadAsset(string version,string json){
@@ -74,7 +79,7 @@ partial class MainWindow{
    var version=await checking;
    if(IsDisposed)return;
    if(version==null){
-    if(manual)MessageBox.Show(this,"Установлена последняя версия h.ray "+Updates.Current,"Обновления");
+    if(manual)MessageBox.Show(this,"Новых стабильных версий h.ray нет.","Обновления");
     return;
    }
    if(manual)Home();

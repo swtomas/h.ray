@@ -14,16 +14,12 @@ record RouteRule(string Kind, string Value, RouteTarget Target)
         ["process"] = "chrome.exe, Discord.exe",
         ["port"] = "80, 443, 8000-8100",
         ["network"] = "tcp, udp",
-        ["protocol"] = "http, tls, quic, bittorrent",
-        ["sourceIP"] = "192.168.1.0/24",
-        ["sourcePort"] = "1000-2000",
-        ["localIP"] = "127.0.0.1",
-        ["localPort"] = "8080",
-        ["inboundTag"] = "tun, http, socks",
-        ["user"] = "user@example.org",
-        ["vlessRoute"] = "1, 10-20",
-        ["attrs"] = ":method=GET"
+        ["protocol"] = "http, tls, quic, bittorrent"
     };
+
+    // Keep existing Beta 1 rules usable without offering those fields for new rules.
+    internal static bool Supported(string kind) => kind != null && (Fields.ContainsKey(kind) ||
+        kind is "sourceIP" or "sourcePort" or "localIP" or "localPort" or "inboundTag" or "user" or "vlessRoute" or "attrs");
 
     static string Address(string value)
     {
@@ -81,7 +77,7 @@ record RouteRule(string Kind, string Value, RouteTarget Target)
     public J Condition()
     {
         if (Kind == "Xray") throw new ArgumentException("Перенесите старое правило в блоки или удалите его");
-        if (!Enum.IsDefined(Target) || !Fields.ContainsKey(Kind) || Value == null || Value.Length > 16384)
+        if (!Enum.IsDefined(Target) || !Supported(Kind) || Value == null || Value.Length > 16384)
             throw new ArgumentException("Проверьте тип и длину правила");
         var values = Value.Split([',', '\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (values.Length == 0) throw new ArgumentException("Введите значение");
@@ -164,7 +160,7 @@ record RoutePlan(RouteRule[] Rules, RouteTarget Fallback)
                 _ => (RouteTarget?)null
             };
             var fields = old.Where(x => x.Key is not ("type" or "outboundTag")).ToArray();
-            if (target == null || fields.Length != 1 || !RouteRule.Fields.ContainsKey(fields[0].Key))
+            if (target == null || fields.Length != 1 || !RouteRule.Supported(fields[0].Key))
             {
                 rules.Add(new("Xray", old.ToJsonString(), RouteTarget.Vpn));
                 continue;

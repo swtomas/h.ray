@@ -1,6 +1,6 @@
 partial class MainWindow
 {
-    internal static void Choose(Control anchor, string[] options, int current, Action<int> change)
+    internal static ContextMenuStrip Choose(Control anchor, string[] options, int current, Action<int> change)
     {
         var menu = new ContextMenuStrip { ShowImageMargin = false, BackColor = Color.FromArgb(43, 43, 43), ForeColor = Color.White, Font = anchor.Font, Renderer = new TrayRenderer() };
         for (int i = 0; i < options.Length; i++)
@@ -8,8 +8,25 @@ partial class MainWindow
             int value = i;
             menu.Items.Add((i == current ? "✓  " : "     ") + options[i], null, (_, _) => change(value));
         }
-        menu.Closed += (_, _) => { if (anchor.IsHandleCreated) anchor.BeginInvoke(menu.Dispose); else menu.Dispose(); };
+        // The popup has its own window. Moving ScrollPage doesn't move that window.
+        void Dismiss(object sender, EventArgs e) => menu.Close();
+        var parents = new List<Control>();
+        for (var c = anchor; c != null; c = c.Parent)
+        {
+            parents.Add(c);
+            c.LocationChanged += Dismiss;
+        }
+        anchor.Disposed += Dismiss;
+        menu.Closed += (_, _) =>
+        {
+            foreach (var c in parents) c.LocationChanged -= Dismiss;
+            anchor.Disposed -= Dismiss;
+            if (anchor.IsHandleCreated) anchor.BeginInvoke(menu.Dispose);
+            else menu.Dispose();
+        };
+        if (anchor.FindForm()?.Opacity == 0) menu.Opacity = 0;
         menu.Show(anchor, 0, anchor.Height);
+        return menu;
     }
     void Apply(bool restart = false)
     {

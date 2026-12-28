@@ -193,7 +193,7 @@ sealed class Bubble : Panel
 sealed class TrayRenderer : ToolStripProfessionalRenderer
 {
     public TrayRenderer() { RoundedEdges = false; }
-    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(Color.Black);
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) => e.Graphics.Clear(e.ToolStrip.BackColor);
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) => e.Graphics.DrawRectangle(Pens.DimGray, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {

@@ -44,7 +44,9 @@ class Tests
            Link.ParseGeo("""{"loc":"55.5,37.25","country":"RU"}""") != (37.25, 55.5, "RU") ||
            Link.ParseGeo("""{"latitude":55.5,"longitude":37.25,"country_code":"RU"}""") != (37.25, 55.5, "RU")) throw new Exception("Coordinates");
         if (Updates.Number("1.10") <= Updates.Number("1.9") || Updates.Number("1.0") != Updates.Number("1.0.0")) throw new Exception("Version order");
-        Updates.Number(Updates.Current);
+        if (Updates.IsNewer("1.0", Updates.Current) || Updates.IsNewer("1.0.2", "1.1-beta.2") ||
+            !Updates.IsNewer("1.1", "1.1-beta.2") || Updates.IsNewer("1.1", "1.1.0"))
+            throw new Exception("Stable update for beta");
         byte[] sample = [1, 2, 3];
         var release = JsonSerializer.Serialize(new { tag_name = "v1.1", assets = new[] { new { name = "h.ray-Setup-x64.exe", size = 3, digest = "sha256:" + Convert.ToHexString(SHA256.HashData(sample)), browser_download_url = "https://github.com/swtomas/h.ray/releases/download/v1.1/h.ray-Setup-x64.exe" } } });
         var asset = Updates.ReadAsset("1.1", release);

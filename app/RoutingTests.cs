@@ -57,6 +57,10 @@ static class RoutingTests
             Check(adapter);
         }
         var all = RouteRule.Fields.Select(kv => new RouteRule(kv.Key, kv.Value, RouteTarget.Direct)).ToArray();
+        if (!RouteRule.Fields.Keys.SequenceEqual(["domain", "ip", "geosite", "geoip", "process", "port", "network", "protocol"]))
+            throw new Exception("Unexpected rule choices");
+        var previous = new RouteRule("user", "user@example.org", RouteTarget.Direct);
+        if (previous.Condition()["user"][0].ToString() != previous.Value) throw new Exception("Legacy rule lost");
         Check(Core.Tun(new(33400, false, Routing: new(all, RouteTarget.Vpn))));
         var balanced = migrated.Compile(new J { ["balancerTag"] = "pool" }, "direct", "block");
         if (balanced[0]["balancerTag"].ToString() != "pool" || balanced[0]["outboundTag"] != null)

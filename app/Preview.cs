@@ -20,11 +20,18 @@ partial class MainWindow
             using var bitmap = new Bitmap(f.Width, f.Height); f.DrawToBitmap(bitmap, new Rectangle(Point.Empty, f.Size));
             bitmap.Save("app/obj/" + name + ".png");
         }
-        if (f.Font.Name != "Golos Text") throw new Exception("Golos Text font unavailable");
+        using var heading = Typography.Create(12, true);
+        if (f.Font.Name != "Nunito Medium" || heading.Name != "Nunito" || !heading.Bold)
+            throw new Exception($"Missing Nunito fonts ({f.Font.Name}, {heading.Name})");
         f.ShowInTaskbar = false; f.Opacity = 0; f.Show(); Save("small"); f.globe.CheckDrag();
         var trayMenu = f.tray.ContextMenuStrip;
+        trayMenu.Opacity = 0;
+        trayMenu.Show(f, 0, 0);
         trayMenu.PerformLayout();
         using (var b = new Bitmap(trayMenu.Width, trayMenu.Height)) { trayMenu.DrawToBitmap(b, new Rectangle(Point.Empty, b.Size)); b.Save("app/obj/tray.png"); }
+        if (trayMenu.Width >= f.LogicalToDeviceUnits(180) || trayMenu.Items[^1].Bounds.Bottom > trayMenu.Height)
+            throw new Exception("Tray menu size");
+        trayMenu.Close();
         static void Pump(int ms) { var watch = Stopwatch.StartNew(); while (watch.ElapsedMilliseconds < ms) { Application.DoEvents(); Thread.Sleep(5); } }
         f.globe.Slide(true); Pump(300); Save("short");
         f.globe.Slide(false, true);
@@ -40,10 +47,32 @@ partial class MainWindow
         f.Size = original;
         f.SetMode(0); Save("tun-settings");
         var routes = f.page.Controls.OfType<RouteEditor>().Single();
+        var save = routes.Controls.OfType<SoftButton>().Single(b => b.Text == "Сохранить");
+        void CheckSave(bool visible)
+        {
+            if (save.Visible != visible) throw new Exception($"Save visibility should be {visible}");
+        }
         f.page.MoveBy(routes.Top - 8);
         Save("routing-empty");
+        CheckSave(false);
+        routes.Edit(true);
+        CheckSave(false);
+        routes.SetFallback(RouteTarget.Block);
+        CheckSave(true);
+        routes.SetFallback(RouteTarget.Vpn);
+        CheckSave(false);
+        routes.AddRule();
+        CheckSave(true);
+        routes.Remove(routes.Rows.Single());
+        CheckSave(false);
         routes.AddRule();
         var row = routes.Rows.Single();
+        var selector = row.Controls.OfType<SoftButton>().Single(b => b.AccessibleName == "Тип правила");
+        var popup = Choose(selector, RouteRule.Fields.Keys.ToArray(), 0, _ => { });
+        if (!popup.Visible || f.page.Top >= 0) throw new Exception("Unable to open rule menu");
+        f.page.MoveBy(-60);
+        if (popup.Visible) throw new Exception("Rule menu left behind on scroll");
+        Pump(10);
         row.SetKind("process");
         int originalHeight = row.Value.Height;
         row.Value.Text = string.Join(", ", Enumerable.Range(1, 28).Select(n => $"process{n}.exe"));
@@ -78,12 +107,36 @@ partial class MainWindow
         f.Size = new(300, 550); f.page.MoveBy(routes.Top + f.page.Top - 8); Save("routing-narrow");
         f.Size = original;
         routes.Edit(false);
+        CheckSave(false);
+        routes.Save().GetAwaiter().GetResult();
         if (state.Routing != null) throw new Exception("Checkmark must not save");
+        routes.Edit(true);
+        CheckSave(true);
         var saving = routes.Save();
         while (!saving.IsCompleted) Pump(10);
         saving.GetAwaiter().GetResult();
         if (state.Routing?.Rules.Length != 2) throw new Exception("Save rules");
-        routes.Edit(true); routes.Remove(geo);
+        CheckSave(false);
+        routes.Edit(true);
+        CheckSave(false);
+        routes.MoveRow(row, 0);
+        CheckSave(true);
+        routes.MoveRow(row, 1);
+        CheckSave(false);
+        row.SetTarget(RouteTarget.Block);
+        CheckSave(true);
+        row.SetTarget(RouteTarget.Direct);
+        CheckSave(false);
+        geo.Value.Text = "youtube";
+        CheckSave(true);
+        geo.Value.Text = "google";
+        CheckSave(false);
+        geo.SetKind("domain");
+        CheckSave(true);
+        geo.SetKind("geosite");
+        CheckSave(false);
+        routes.Remove(geo);
+        CheckSave(true);
         if (state.Routing.Rules.Length != 2) throw new Exception("Saved rules mutated");
         f.Settings();
         routes = f.page.Controls.OfType<RouteEditor>().Single();

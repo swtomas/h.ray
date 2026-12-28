@@ -93,7 +93,7 @@ partial class MainWindow : Form
         foreach (var n in new[] { 46, 0, 56 }) layout.RowStyles.Add(new(n == 0 ? SizeType.Percent : SizeType.Absolute, n == 0 ? 100 : n));
         var top = new Panel { Dock = DockStyle.Fill, Margin = new Padding(15, 3, 15, 3) }; layout.Controls.Add(top);
         var logo = Txt("h.ray", 42); logo.Font = Typography.Create(20, true); logo.ForeColor = Color.White;
-        var version = Txt(Updates.Current); version.ForeColor = Color.FromArgb(172, 172, 172);
+        var version = Txt(Updates.Current.Replace("-beta.", " Beta ")); version.ForeColor = Color.FromArgb(172, 172, 172);
         top.Controls.AddRange([logo, version, status]);
         status.TextAlign = ContentAlignment.MiddleRight;
         void LayoutHeader()
@@ -117,12 +117,21 @@ partial class MainWindow : Form
             var b = nav[i]; b.Navigation = i; b.Bounds = new(5 + i * 55, 5, 54, 36); b.AccessibleName = names[i]; tips.SetToolTip(b, names[i]); bottom.Controls.Add(b);
         }
         layout.Controls.Add(bottom); Highlight(1);
-        var menu = new ContextMenuStrip { ShowImageMargin = false, BackColor = Color.Black, ForeColor = Color.White, Font = Font, Renderer = new TrayRenderer(), Padding = new Padding(4) };
+        var menu = new ContextMenuStrip { ShowImageMargin = false, BackColor = Color.FromArgb(49, 49, 49), ForeColor = Color.White, Font = Font, Renderer = new TrayRenderer(), Padding = new Padding(4) };
         menu.Items.Add("Показать окно", null, (_, _) => Restore());
         var toggleItem = menu.Items.Add("Подключить", null, (_, _) => { if (!wanted && s.Selected() == null) Restore(); Toggle(); });
         menu.Opening += (_, _) => { toggleItem.Text = wanted ? "Отключить" : "Подключить"; toggleItem.Enabled = wanted || !busy; };
         menu.Items.Add("Выход", null, (_, _) => { quit = true; Close(); });
-        foreach (ToolStripItem item in menu.Items) { item.AutoSize = false; item.Size = new(180, 34); }
+        int labelWidth = menu.Items.Cast<ToolStripItem>().Select(item => item.Text).Append("Отключить")
+            .Max(text => TextRenderer.MeasureText(text, Font).Width);
+        var itemSize = new Size(labelWidth + LogicalToDeviceUnits(20), LogicalToDeviceUnits(32));
+        menu.AutoSize = false;
+        menu.Size = new(itemSize.Width + menu.Padding.Horizontal, itemSize.Height * menu.Items.Count + menu.Padding.Vertical);
+        foreach (ToolStripItem item in menu.Items)
+        {
+            item.AutoSize = false;
+            item.Size = itemSize;
+        }
         Disposed += (_, _) => { tips.Dispose(); menu.Dispose(); };
         tray = new() { Icon = Icon, Text = "h.ray", Visible = true, ContextMenuStrip = menu }; tray.DoubleClick += (_, _) => Restore();
         Disposed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); };

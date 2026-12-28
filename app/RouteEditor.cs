@@ -10,18 +10,28 @@ sealed class RouteEditor : Panel
     readonly SoftButton edit = new() { Glyph = "edit", BackColor = Color.FromArgb(52, 52, 52), AccessibleName = "Редактировать правила" };
     readonly SoftButton add = new() { Glyph = "plus", BackColor = Color.White, ForeColor = Globe.Bg, AccessibleName = "Добавить правило" };
     readonly Label outside = new() { Text = "Вне правил", TextAlign = ContentAlignment.MiddleLeft };
-    readonly SoftButton fallback = new() { AccessibleName = "Вне правил", BackColor = Color.FromArgb(49, 49, 49) };
+    readonly SoftButton fallback = new() { AccessibleName = "Вне правил" };
     readonly SoftButton save = new() { Text = "Сохранить", BackColor = Color.White, ForeColor = Globe.Bg };
     readonly Label status = new() { TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
     readonly Action fitPage;
     readonly Action<RoutePlan> commit;
     readonly System.Windows.Forms.Timer scroll = new() { Interval = 35 };
     RouteRow dragging;
+    RoutePlan saved;
     RouteTarget target;
     bool editing, arranging;
 
-    internal static string Choice(RouteTarget value) => Actions[(int)value] + "  ▾";
+    internal static void ShowChoice(SoftButton button, string value, bool editing)
+    {
+        button.Text = value + (editing ? "  ▾" : "");
+        button.TabStop = editing;
+        button.Cursor = editing ? Cursors.Hand : Cursors.Default;
+        button.BackColor = editing ? Color.FromArgb(57, 57, 57) : button.Parent.BackColor;
+    }
+
     internal RoutePlan Draft => new(Rows.Select(r => r.Rule).ToArray(), target);
+    bool HasChanges => target != saved.Fallback || !Rows.Select(r => r.Rule).SequenceEqual(saved.Rules);
+    bool CanSave => editing && HasChanges;
 
     public RouteEditor(RoutePlan plan, Action fit, Action<RoutePlan> commit)
     {
@@ -34,13 +44,12 @@ sealed class RouteEditor : Panel
         Controls.AddRange([title, edit, add, order, outside, fallback, save, status]);
         foreach (var rule in plan.Rules) Insert(rule);
         target = plan.Fallback;
-        fallback.Text = Choice(target);
-        fallback.Click += (_, _) => MainWindow.Choose(fallback, Actions, (int)target, i =>
+        saved = Draft;
+        ShowChoice(fallback, Actions[(int)target], editing);
+        fallback.Click += (_, _) =>
         {
-            target = (RouteTarget)i;
-            fallback.Text = Choice(target);
-            Changed();
-        });
+            if (editing) MainWindow.Choose(fallback, Actions, (int)target, i => SetFallback((RouteTarget)i));
+        };
         add.Click += (_, _) => AddRule();
         edit.Click += (_, _) => Edit(!editing);
         save.Click += async (_, _) => await Save();
@@ -61,7 +70,6 @@ sealed class RouteEditor : Panel
     {
         if (Rows.Count >= RoutePlan.MaxRules) { Message($"Достигнут предел в {RoutePlan.MaxRules} правил", true); return; }
         Insert(new("domain", "", RouteTarget.Vpn));
-        status.Text = "";
         Edit(true);
         Rows[^1].Value.Focus();
         Reveal(Rows[^1]);
@@ -70,11 +78,21 @@ sealed class RouteEditor : Panel
     internal void Edit(bool enabled)
     {
         editing = enabled;
+        status.ForeColor = Color.Silver;
+        status.Text = !editing && HasChanges ? "Есть несохранённые изменения" : "";
         edit.Glyph = editing ? "done" : "edit";
         edit.AccessibleName = editing ? "Завершить редактирование" : "Редактировать правила";
         edit.Invalidate();
+        ShowChoice(fallback, Actions[(int)target], editing);
         foreach (var row in Rows) row.Edit(editing);
         Reflow();
+    }
+
+    internal void SetFallback(RouteTarget value)
+    {
+        target = value;
+        ShowChoice(fallback, Actions[(int)target], editing);
+        Changed();
     }
 
     internal void Remove(RouteRow row)
@@ -161,8 +179,11 @@ sealed class RouteEditor : Panel
             int actionWidth = Math.Min(170, w - 95);
             outside.Bounds = new(pad + 4, y, w - actionWidth - 4, 40);
             fallback.Bounds = new(pad + w - actionWidth, y, actionWidth, 40);
-            save.Bounds = new(pad, fallback.Bottom + 14, w, 44);
-            status.Bounds = new(pad, save.Bottom + 4, w, status.Text == "" ? 0 : Math.Max(30, TextRenderer.MeasureText(status.Text, Font, new Size(w, 0), TextFormatFlags.WordBreak).Height + 6));
+            bool showSave = CanSave;
+            save.Visible = showSave;
+            if (showSave) save.Bounds = new(pad, fallback.Bottom + 14, w, 44);
+            int bottom = showSave ? save.Bottom : fallback.Bottom;
+            status.Bounds = new(pad, bottom + 4, w, status.Text == "" ? 0 : Math.Max(30, TextRenderer.MeasureText(status.Text, Font, new Size(w, 0), TextFormatFlags.WordBreak).Height + 6));
             Height = status.Bottom + 11;
         }
         finally { arranging = false; }
@@ -178,7 +199,7 @@ sealed class RouteEditor : Panel
 
     internal async Task Save()
     {
-        if (!Enabled) return;
+        if (!Enabled || !CanSave) return;
         foreach (var row in Rows)
         {
             if (row.ValidateInput()) continue;
@@ -204,6 +225,7 @@ sealed class RouteEditor : Panel
                 return;
             }
             commit(plan);
+            saved = plan;
             Edit(false);
             Message("Правила сохранены", false);
         }

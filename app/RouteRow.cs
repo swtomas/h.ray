@@ -119,11 +119,8 @@ sealed class RouteRow : Panel
         grip.Visible = remove.Visible = enabled;
         Value.ReadOnly = !enabled;
         Value.TabStop = enabled;
-        type.TabStop = action.TabStop = enabled;
-        type.Cursor = action.Cursor = enabled ? Cursors.Hand : Cursors.Default;
-        type.BackColor = action.BackColor = enabled ? Color.FromArgb(57, 57, 57) : BackColor;
-        type.Text = (kind == "ip" ? "IP" : kind) + (enabled ? "  ▾" : "");
-        action.Text = enabled ? RouteEditor.Choice(target) : RouteEditor.Actions[(int)target];
+        RouteEditor.ShowChoice(type, kind == "ip" ? "IP" : kind, enabled);
+        RouteEditor.ShowChoice(action, RouteEditor.Actions[(int)target], enabled);
         if (!enabled) suggestions = 0;
     }
 

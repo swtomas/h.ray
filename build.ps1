@@ -2,7 +2,8 @@ param([switch]$PackOnly)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 $version=(Get-Content version.txt -Raw).Trim()
-if($version -notmatch '^\d+\.\d+(\.\d+){0,2}$'){throw "Invalid version.txt"}
+if($version -notmatch '^\d+\.\d+(\.\d+){0,2}(-beta\.[1-9]\d*)?$'){throw "Invalid version.txt"}
+$assemblyVersion=$version.Split('-')[0]
 foreach($file in 'xray.exe','wintun.dll','geoip.dat','geosite.dat','LICENSE','LICENSE-Wintun'){
  if(!(Test-Path -LiteralPath "Xray-windows-64\$file")){throw "Missing Xray-windows-64\$file"}
 }
@@ -11,7 +12,7 @@ if(!$PackOnly){
  if($LASTEXITCODE){throw "publish"}
 }
 if((Get-Item payload\h.ray.dll).VersionInfo.ProductVersion -ne $version){throw "Rebuild payload for $version"}
-Set-Content setup\Version.g.cs "[assembly:System.Reflection.AssemblyVersion(`"$version`")][assembly:System.Reflection.AssemblyInformationalVersion(`"$version`")]" -Encoding ascii
+Set-Content setup\Version.g.cs "[assembly:System.Reflection.AssemblyVersion(`"$assemblyVersion`")][assembly:System.Reflection.AssemblyInformationalVersion(`"$version`")]" -Encoding ascii
 $csc="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $options=@('/nologo','/codepage:65001','/target:winexe','/win32icon:app\shield.ico','/platform:x64','/r:System.Drawing.dll','/r:System.ServiceProcess.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll','/r:Microsoft.CSharp.dll')
 & $csc @options /win32manifest:setup\admin.manifest /define:REMOVE /out:payload\Uninstall.exe setup\Setup.cs setup\Version.g.cs app\Proxy.cs app\FontLoader.cs
@@ -20,6 +21,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=Join-Path $PWD 'setup\app.zip'
 if(Test-Path -LiteralPath $zip){[IO.File]::Delete($zip)}
 [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PWD 'payload'),$zip)
-& $csc @options /win32manifest:setup\user.manifest /resource:setup\app.zip,app.zip /resource:app\fonts\GolosText-Regular.ttf,GolosText-Regular.ttf /resource:app\fonts\GolosText-Bold.ttf,GolosText-Bold.ttf /out:h.ray-Setup-x64.exe setup\Setup.cs setup\Version.g.cs app\Proxy.cs app\FontLoader.cs
+& $csc @options /win32manifest:setup\user.manifest /resource:setup\app.zip,app.zip /resource:app\fonts\Nunito-Medium.ttf,Nunito-Medium.ttf /resource:app\fonts\Nunito-Bold.ttf,Nunito-Bold.ttf /out:h.ray-Setup-x64.exe setup\Setup.cs setup\Version.g.cs app\Proxy.cs app\FontLoader.cs
 if($LASTEXITCODE){throw "installer"}
 Get-FileHash h.ray-Setup-x64.exe
