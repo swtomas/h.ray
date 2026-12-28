@@ -2,7 +2,7 @@ partial class MainWindow
 {
     internal static ContextMenuStrip Choose(Control anchor, string[] options, int current, Action<int> change)
     {
-        var menu = new ContextMenuStrip { ShowImageMargin = false, BackColor = Color.FromArgb(43, 43, 43), ForeColor = Color.White, Font = anchor.Font, Renderer = new TrayRenderer() };
+        var menu = new ContextMenuStrip { DropShadowEnabled = false, ShowImageMargin = false, BackColor = Theme.Surface, ForeColor = Color.White, Font = anchor.Font, Renderer = new TrayRenderer() };
         for (int i = 0; i < options.Length; i++)
         {
             int value = i;
@@ -21,6 +21,7 @@ partial class MainWindow
         {
             foreach (var c in parents) c.LocationChanged -= Dismiss;
             anchor.Disposed -= Dismiss;
+            if (!anchor.IsDisposed) anchor.Invalidate();
             if (anchor.IsHandleCreated) anchor.BeginInvoke(menu.Dispose);
             else menu.Dispose();
         };

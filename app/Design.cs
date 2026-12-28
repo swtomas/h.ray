@@ -1,4 +1,10 @@
 using System.Drawing.Drawing2D;
+static class Theme
+{
+    public static readonly Color Bg = Color.FromArgb(25, 25, 25);
+    public static readonly Color Surface = Color.FromArgb(43, 43, 43);
+}
+
 class SoftButton : Button
 {
     public string Glyph = "";
@@ -42,7 +48,9 @@ class SoftButton : Button
     bool over;
     public SoftButton()
     {
-        DoubleBuffered = true; FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.ResizeRedraw, true);
+        DoubleBuffered = true;
+        UseVisualStyleBackColor = false;
         Cursor = Cursors.Hand; UseMnemonic = false; Font = Typography.Create(10, true);
     }
     protected override void OnMouseEnter(EventArgs e) { over = true; Invalidate(); base.OnMouseEnter(e); }
@@ -106,7 +114,11 @@ class SoftButton : Button
             g.ResetTransform();
         }
         else TextRenderer.DrawText(g, Text, Font, ClientRectangle, fg, flags);
-        if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, new(6, 6, Width - 12, Height - 12));
+        if (Focused && ShowFocusCues && Width > 10 && Height > 10)
+        {
+            using var focus = new Pen(Color.FromArgb(150, fg));
+            g.DrawRoundedRectangle(focus, new Rectangle(3, 3, Width - 7, Height - 7), new Size(8, 8));
+        }
     }
 }
 class FeedCard : Panel
@@ -147,7 +159,7 @@ class FeedCard : Panel
     {
         var g = e.Graphics; g.Clear(Parent.BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = new GraphicsPath(); path.AddRoundedRectangle(new Rectangle(1, 1, Width - 3, Height - 3), new Size(36, 36));
-        using var pen = new Pen(active || Focused ? Color.FromArgb(91, 91, 91) : Color.FromArgb(51, 51, 51));
+        using var pen = new Pen(active ? Color.WhiteSmoke : Focused ? Color.Gray : Color.FromArgb(51, 51, 51), active ? 2.5f : 1f);
         using var bg = new SolidBrush(BackColor); g.FillPath(bg, path); g.DrawPath(pen, path);
         var muted = Color.FromArgb(174, 174, 174); var data = item.Details();
         const TextFormatFlags line = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
@@ -219,7 +231,7 @@ sealed class ModeSelector : Panel
             for (int i = 0; i < 3; i++)
             {
                 buttons[i].BackColor = i == value ? Color.White : BackColor;
-                buttons[i].ForeColor = i == value ? Globe.Bg : Color.Gainsboro;
+                buttons[i].ForeColor = i == value ? Theme.Bg : Color.Gainsboro;
                 buttons[i].AccessibleDescription = i == value ? "Выбрано" : "";
             }
         }

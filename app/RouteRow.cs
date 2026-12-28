@@ -8,7 +8,8 @@ sealed class RouteRow : Panel
     readonly InputField field;
     readonly SoftButton type = new() { AccessibleName = "Тип правила" };
     readonly SoftButton action = new() { AccessibleName = "Действие" };
-    readonly SoftButton grip = new() { Glyph = "grip", Cursor = Cursors.SizeNS, AccessibleName = "Переместить правило" };
+    static readonly Cursor openHand = new(typeof(RouteRow), "grab.cur");
+    readonly SoftButton grip = new() { Glyph = "grip", Cursor = openHand, AccessibleName = "Переместить правило" };
     readonly SoftButton remove = new() { Glyph = "delete", AccessibleName = "Удалить правило" };
     readonly Label error = new() { ForeColor = Color.Salmon, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft };
     readonly SoftButton[] choices = new SoftButton[4];
@@ -56,13 +57,13 @@ sealed class RouteRow : Panel
         {
             if (e.Button != MouseButtons.Left) return;
             grip.Capture = true;
-            owner.Drag(this);
+            owner.Drag(this, grip.Top + e.Y);
         };
         grip.MouseMove += (_, e) =>
         {
             if (grip.Capture) owner.DragTo(owner.PointToClient(grip.PointToScreen(e.Location)).Y);
         };
-        grip.MouseCaptureChanged += (_, _) => { if (!grip.Capture) owner.Drag(null); };
+        grip.MouseCaptureChanged += (_, _) => { if (!grip.Capture && !owner.Disposing) owner.Drag(null); };
         grip.MouseUp += (_, _) => owner.Drag(null);
         remove.Click += (_, _) => owner.Remove(this);
         Value.TextChanged += (_, _) =>

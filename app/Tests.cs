@@ -40,9 +40,12 @@ class Tests
     }
     public static void Offline()
     {
-        if (Link.ParseGeo("""{"success":false}""") != null || Link.ParseGeo("""{"loc":"91,0"}""") != null ||
-           Link.ParseGeo("""{"loc":"55.5,37.25","country":"RU"}""") != (37.25, 55.5, "RU") ||
-           Link.ParseGeo("""{"latitude":55.5,"longitude":37.25,"country_code":"RU"}""") != (37.25, 55.5, "RU")) throw new Exception("Coordinates");
+        if (Link.ParseAddress("""{"success":false}""") != null || Link.ParseAddress("""{"ip":"bad"}""") != null ||
+            Link.ParseAddress("""{"ip":"2001:db8::1","country":"SE"}""") != new PublicAddress("2001:db8::1", "SE") ||
+            Link.ParseAddress("""{"ip":"192.0.2.1","country_code":"de"}""") != new PublicAddress("192.0.2.1", "DE"))
+            throw new Exception("Public address");
+        if (new Traffic(5020, 100).RateSince(new(20, 200), 2) != new Traffic(2500, 0) ||
+            HomeCanvas.Speed(1048576) != "1 МБ/с" || HomeCanvas.Speed(null) != "—") throw new Exception("Traffic rates");
         if (Updates.Number("1.10") <= Updates.Number("1.9") || Updates.Number("1.0") != Updates.Number("1.0.0")) throw new Exception("Version order");
         if (Updates.IsNewer("1.0", Updates.Current) || Updates.IsNewer("1.0.2", "1.1-beta.2") ||
             !Updates.IsNewer("1.1", "1.1-beta.2") || Updates.IsNewer("1.1", "1.1.0"))
@@ -105,19 +108,7 @@ class Tests
         if (MainWindow.Duration(TimeSpan.FromSeconds(3599)) != "59:59" || MainWindow.Duration(TimeSpan.FromSeconds(3600)) != "01:00:00") throw new Exception("Timer");
         var described = Feed.Parse("""[{"remarks":"RU","meta":{"serverDescription":"YouTube без рекламы"},"outbounds":[{"protocol":"vless"}]}]""").Single();
         if (described.Info != "YouTube без рекламы") throw new Exception("Server description");
-        using (var globe = new Globe { Size = new Size(400, 400) })
-        using (var bitmap = new Bitmap(400, 400))
-        {
-            bool HasMarker(double longitude)
-            {
-                globe.SetOrigin((longitude, 0)); globe.DrawToBitmap(bitmap, globe.ClientRectangle);
-                return Enumerable.Range(180, 41).Any(x => bitmap.GetPixel(x, 200).B > 220);
-            }
-            if (HasMarker(-168) || !HasMarker(12)) throw new Exception("Origin visibility across hemispheres");
-            globe.SetOrigin((37, 55)); globe.FocusCountry(null, 37, 55);
-            Thread.Sleep(1700); globe.DrawToBitmap(bitmap, globe.ClientRectangle);
-            if (!Enumerable.Range(162, 10).Any(y => bitmap.GetPixel(200, y).B > 200)) throw new Exception("Short route invisible");
-        }
+        if (Flags.Split("🇩🇪 Test") != ("DE", "Test")) throw new Exception("Country code");
         var legacy = Feed.Parse("""[{"remarks":"Legacy","outbounds":[{"protocol":"vless","streamSettings":{"security":"tls","tlsSettings":{"serverName":"example.org"}},"settings":{"vnext":[{"address":"example.org","port":443,"users":[{"id":"d342223c-110b-4d5b-ab29-b7cf5085d971","encryption":"none"}]}]}}]}]""").Single();
         using (var check = Core.Run(Core.Build(new State(), legacy, 33400, null).Item1, true)) { check.WaitForExit(); if (check.ExitCode != 0) throw new Exception("Legacy VLESS"); }
         var server = Feed.Parse("""[{"remarks":"🇩🇪 Test","description":"Example","outbounds":[{"protocol":"freedom","tag":"proxy"}]}]""").Single();
@@ -130,7 +121,11 @@ class Tests
         {
             using var test = Core.Run(config, true); test.WaitForExit(); if (test.ExitCode != 0) throw new Exception(config.ToJsonString());
         }
-        var p = Core.Run(Core.Build(state, server, 33400, null).Item1);
+        // Send the check through a loopback SOCKS hop, then directly to the test listener.
+        var hop = Feed.Parse("""[{"outbounds":[{"protocol":"socks","tag":"proxy","settings":{"address":"127.0.0.1","port":33400}},{"protocol":"freedom","tag":"direct"}],"routing":{"rules":[{"inboundTag":["socks"],"outboundTag":"direct"}]}}]""").Single();
+        var configWithStats = Core.Build(new State(), hop, 33400, null).Item1;
+        var meter = TrafficMeter.Enable(configWithStats, 33397, null);
+        var p = Core.Run(configWithStats);
         try
         {
             Task.Run(() => Core.Ready(p, 33398)).WaitAsync(TimeSpan.FromSeconds(12)).GetAwaiter().GetResult();
@@ -139,8 +134,19 @@ class Tests
             using var sock = new System.Net.Sockets.TcpClient("127.0.0.1", 33398);
             var stream = sock.GetStream(); stream.ReadTimeout = 4000;
             stream.Write(Encoding.ASCII.GetBytes($"CONNECT {local.LocalEndpoint} HTTP/1.1\r\nHost: {local.LocalEndpoint}\r\n\r\n"));
-            if (!new StreamReader(stream).ReadLine().Contains("200") || !accept.Wait(5000)) throw new Exception("Proxy");
-            accept.Result.Dispose(); local.Stop();
+            using var reader = new StreamReader(stream, Encoding.ASCII);
+            if (!reader.ReadLine().Contains("200") || !accept.Wait(5000)) throw new Exception("Proxy");
+            while (reader.ReadLine() is { Length: > 0 }) { }
+            using var peer = accept.Result;
+            using var remote = peer.GetStream();
+            remote.ReadTimeout = 4000;
+            stream.Write(new byte[512]);
+            remote.ReadExactly(new byte[512]);
+            remote.Write("ok\r\n"u8);
+            if (reader.ReadLine() != "ok") throw new Exception("Loopback reply");
+            var counters = meter.ProxyCounters().GetAwaiter().GetResult();
+            if (counters.Up < 512 || counters.Down < 4) throw new Exception($"Missing proxy traffic: {counters}");
+            local.Stop();
         }
         finally { Core.Stop(p); }
     }

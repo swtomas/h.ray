@@ -21,6 +21,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip=Join-Path $PWD 'setup\app.zip'
 if(Test-Path -LiteralPath $zip){[IO.File]::Delete($zip)}
 [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PWD 'payload'),$zip)
-& $csc @options /win32manifest:setup\user.manifest /resource:setup\app.zip,app.zip /resource:app\fonts\Nunito-Medium.ttf,Nunito-Medium.ttf /resource:app\fonts\Nunito-Bold.ttf,Nunito-Bold.ttf /out:h.ray-Setup-x64.exe setup\Setup.cs setup\Version.g.cs app\Proxy.cs app\FontLoader.cs
+& $csc @options /win32manifest:setup\user.manifest /resource:setup\app.zip,app.zip /out:h.ray-Setup-x64.exe setup\Setup.cs setup\Version.g.cs app\Proxy.cs app\FontLoader.cs
 if($LASTEXITCODE){throw "installer"}
 Get-FileHash h.ray-Setup-x64.exe

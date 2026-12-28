@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 class Link{
  public Process Child;
+ public TrafficMeter Traffic {get; private set;}
  NamedPipeClientStream pipe;
  Task closed;
  static async Task WatchPipe(NamedPipeClientStream connection){
@@ -46,6 +47,7 @@ class Link{
  public bool CanKeep=>pipe!=null&&closed?.IsCompleted==false;
  public bool Broken=>Child==null||Child.HasExited||closed?.IsCompleted==true;
  public void Close(bool keep=false){
+  Traffic=null;
   attempt?.Cancel();attempt?.Dispose();attempt=null;
   Diagnostics.Write($"Stopping connection; keep adapter={keep}");
   if(!keep){addresses.Clear();Proxy.Reset();pipe?.Dispose();pipe=null;closed=null;Nic=null;}
@@ -69,6 +71,7 @@ class Link{
    token.ThrowIfCancellationRequested();
   }
   Diagnostics.Write("Starting local Xray");
+  Traffic=TrafficMeter.Enable(config,port-3,Nic);
   Child=Core.Run(config,report:Diagnostics.Write);
   await Core.Ready(Child,port-2);
   Diagnostics.Write("Local Xray ready");
@@ -100,30 +103,27 @@ class Link{
   return sw.ElapsedMilliseconds;
  }
  public async Task<bool> Healthy(){if(Broken){Diagnostics.Write("Link lost; pipe closed="+closed?.IsCompleted+"; client exit="+(Child?.HasExited==true?Child.ExitCode:null));return false;}try{await Check(port-2);return true;}catch(Exception e){Diagnostics.Write("Health check"+Diagnostics.Error(e));return false;}}
- internal static (double Lon,double Lat,string Code)? ParseGeo(string json){
-  var g=JsonNode.Parse(json);
-  if(g is not J||g["success"]?.ToString()=="false")return null;
-  var pair=g["loc"]?.ToString().Split(',');
-  bool Number(string value,out double n)=>double.TryParse(value,System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out n);
-  if(!Number(pair?.ElementAtOrDefault(0)??g["latitude"]?.ToString(),out var lat)||lat is not (>=-90 and <=90)||
-     !Number(pair?.ElementAtOrDefault(1)??g["longitude"]?.ToString(),out var lon)||lon is not (>=-180 and <=180))return null;
-  return (lon,lat,(g["country_code"]??g["country"])?.ToString());
+ internal static PublicAddress ParseAddress(string json){
+  if(JsonNode.Parse(json) is not J data || data["success"]?.GetValue<bool>()==false ||
+     !IPAddress.TryParse(data["ip"]?.ToString(),out var address))return null;
+  var code=(data["country_code"]??data["country"])?.ToString().ToUpperInvariant();
+  return new(address.ToString(),code?.Length==2&&code.All(char.IsAsciiLetterUpper)?code:null);
  }
- static async Task<(double Lon,double Lat,string Code)?> Lookup(HttpClient client){
+ static async Task<PublicAddress> Lookup(HttpClient client){
   client.MaxResponseContentBufferSize=65536;
   foreach(var url in new[]{"https://ipwho.is/","https://ipinfo.io/json"}){
    try{
     using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(3));
-    if(ParseGeo(await client.GetStringAsync(url,timeout.Token)) is {} point)return point;
-   }catch(Exception e){Diagnostics.Write("Geo lookup"+Diagnostics.Error(e));}
+    if(ParseAddress(await client.GetStringAsync(url,timeout.Token)) is {} address)return address;
+   }catch(Exception e){Diagnostics.Write("IP lookup"+Diagnostics.Error(e));}
   }
   return null;
  }
- public static async Task<(double Lon,double Lat)?> LocateOrigin(){
+ public static async Task<PublicAddress> DirectAddress(){
   using var client=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false});
-  return await Lookup(client) is {} p?(p.Lon,p.Lat):null;
+  return await Lookup(client);
  }
- public async Task<(double Lon,double Lat,string Code)?> Geo(){
+ public async Task<PublicAddress> ExitAddress(){
   using var client=Via(port-2);
   return await Lookup(client);
  }

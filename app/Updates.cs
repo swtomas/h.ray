@@ -102,17 +102,17 @@ partial class MainWindow{
   var close=Btn("Закрыть",()=>panel.Dispose());
   panel.Controls.AddRange([title,bar,action,close]);
   void Place(object sender,EventArgs e){
-   int ScalePx(int value)=>globe.LogicalToDeviceUnits(value);
-   int w=Math.Min(ScalePx(340),Math.Max(100,globe.Width-12)),gap=ScalePx(10);
-   panel.Bounds=new((globe.Width-w)/2,4,w,ScalePx(96));
+   int ScalePx(int value)=>home.LogicalToDeviceUnits(value);
+   int w=Math.Min(ScalePx(340),Math.Max(100,home.Width-12)),gap=ScalePx(10);
+   panel.Bounds=new((home.Width-w)/2,4,w,ScalePx(96));
    title.Bounds=new(4,2,w-8,ScalePx(38));
    bar.Bounds=new(gap,ScalePx(14),w-2*gap,ScalePx(12));
    action.Bounds=new(gap,ScalePx(43),(w-3*gap)/2,ScalePx(42));
    close.Bounds=new(action.Right+gap,action.Top,action.Width,action.Height);
   }
-  globe.Controls.Add(panel);globe.Resize+=Place;Place(null,null);
+  home.Controls.Add(panel);home.Resize+=Place;Place(null,null);
   panel.Disposed+=(_,_)=>{
-   globe.Resize-=Place;updatePanel=null;cancel.Cancel();cancel.Dispose();Updates.Cleanup(path);
+   home.Resize-=Place;updatePanel=null;cancel.Cancel();cancel.Dispose();Updates.Cleanup(path);
   };
   action.Click+=async(_,_)=>{
    if(path!=null){

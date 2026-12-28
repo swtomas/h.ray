@@ -1,9 +1,9 @@
-using static Globe;
+using static Theme;
 using System.ServiceProcess;
 partial class MainWindow : Form
 {
     readonly State s;
-    readonly HomeCanvas globe;
+    readonly HomeCanvas home;
     readonly Icon normal, connected;
     readonly Link link = new();
     ModeSelector mode;
@@ -19,7 +19,7 @@ partial class MainWindow : Form
     {
         if (uptime.IsRunning) status.Text = Duration(uptime.Elapsed);
         string label = uptime.IsRunning ? "Подключено" : wanted ? "Подключение..." : "Подключиться";
-        globe.SetPower(label);
+        home.SetPower(label);
         var icon = uptime.IsRunning ? connected : normal;
         if (Icon != icon) Icon = tray.Icon = icon;
     }
@@ -76,12 +76,12 @@ partial class MainWindow : Form
     }
     void Home()
     {
-        globe.Slide(false, true);
-        page?.Dispose(); page = null; globe.Visible = true; Highlight(1); RefreshUI();
+        home.Slide(false, true);
+        page?.Dispose(); page = null; home.Visible = true; Highlight(1); RefreshUI();
     }
     public MainWindow(State demo = null)
     {
-        preview = demo != null; s = demo ?? State.Read(); globe = new(s);
+        preview = demo != null; s = demo ?? State.Read(); home = new(s);
         normal = Icon = Icon.ExtractAssociatedIcon(Path.Combine(AppContext.BaseDirectory, "h.ray.exe")) ?? (Icon)SystemIcons.Application.Clone();
         connected = Badge.Create(normal);
         Disposed += (_, _) => { normal.Dispose(); connected.Dispose(); };
@@ -104,11 +104,13 @@ partial class MainWindow : Form
         }
         top.Resize += (_, _) => LayoutHeader(); LayoutHeader();
         stage.Margin = Padding.Empty;
-        layout.Controls.Add(stage); stage.Controls.Add(globe);
+        layout.Controls.Add(stage); stage.Controls.Add(home);
         stage.Resize += (_, _) => FitPage();
-        globe.Toggle += Toggle; globe.OpenFeed += Feeds; globe.SelectServer += SelectServer;
-        globe.Measure += () => _ = Measure(); globe.Opened += () => _ = MeasureAfterOpen();
-        clockTick.Tick += (_, _) => UpdatePower(); clockTick.Start(); Disposed += (_, _) => clockTick.Dispose();
+        home.Toggle += Toggle; home.OpenFeed += Feeds; home.SelectServer += SelectServer;
+        home.Measure += () => _ = Measure(); home.Opened += () => _ = MeasureAfterOpen();
+        clockTick.Tick += (_, _) => UpdatePower(); clockTick.Start();
+        if (!preview) StartSampling();
+        Disposed += (_, _) => clockTick.Dispose();
         var bottom = new Bubble { Size = new(174, 46) };
         nav.AddRange([Btn("", Feeds), Btn("", Home), Btn("", Settings)]);
         string[] names = ["Подписки", "Главная", "Настройки"];
@@ -152,7 +154,7 @@ partial class MainWindow : Form
                 }
                 if (!wanted && DateTime.UtcNow - located > TimeSpan.FromMinutes(5)) Locate();
                 var expired = s.Feeds.FirstOrDefault(x => DateTime.UtcNow > x.Updated.AddHours(x.Hours));
-                if (expired != null && !busy && page == null && !globe.Expanded) { expired.Updated = DateTime.UtcNow; await Import(expired.Url, true); }
+                if (expired != null && !busy && page == null && !home.Expanded) { expired.Updated = DateTime.UtcNow; await Import(expired.Url, true); }
             }
             finally { watch.Start(); }
         }; Disposed += (_, _) => watch.Dispose(); if (!preview) watch.Start();
@@ -191,48 +193,71 @@ partial class MainWindow : Form
         catch (Exception e) { Diagnostics.Write("Save pings" + Diagnostics.Error(e)); }
     }
     void Restore() { Show(); WindowState = FormWindowState.Normal; Activate(); }
-    void RefreshUI() { globe.Invalidate(); if (mode != null && !mode.IsDisposed) mode.Selected = s.Mode; }
+    void RefreshUI() { home.Invalidate(); if (mode != null && !mode.IsDisposed) mode.Selected = s.Mode; }
     void Toggle()
     {
-        if (globe.Expanded) globe.Slide(false);
+        if (home.Expanded) home.Slide(false);
         if (wanted) { Disconnect(); return; }
         if (busy) return;
         if (s.Selected() == null) { Feeds(); return; }
         _ = Connect();
     }
-    Task<(double Lon, double Lat)?> origin;
+    TrafficMeter directMeter = new();
+    void StartSampling()
+    {
+        var sample = new System.Windows.Forms.Timer { Interval = 1000 };
+        sample.Tick += async (_, _) =>
+        {
+            if (!home.Visible || WindowState == FormWindowState.Minimized || wanted && !uptime.IsRunning) return;
+            sample.Stop();
+            int id = revision;
+            var meter = uptime.IsRunning ? link.Traffic : directMeter;
+            (Traffic? Direct, Traffic? Vpn) rates = default;
+            try { rates = await Task.Run(meter.Sample); }
+            catch (Exception) { /* A missing adapter or stopped Xray leaves the readings unavailable. */ }
+            if (IsDisposed) return;
+            if (id == revision) home.SetRates(rates.Direct, rates.Vpn);
+            sample.Start();
+        };
+        Disposed += (_, _) => sample.Dispose();
+        sample.Start();
+    }
+
+    Task<PublicAddress> origin;
     DateTime located;
     async void Locate()
     {
         if (preview || origin?.IsCompleted == false) return;
-        located = DateTime.UtcNow; origin = Link.LocateOrigin();
-        var position = await origin; if (!IsDisposed && position is { } p) globe.SetOrigin(p);
+        located = DateTime.UtcNow; origin = Link.DirectAddress();
+        var address = await origin; if (!IsDisposed) home.SetDirect(address);
     }
     void Disconnect()
     {
-        pendingRestart = false; wanted = false; revision++; uptime.Reset(); UpdatePower(); globe.Reset(); link.Close(); Locate(); status.Text = ""; tips.SetToolTip(status, null);
+        pendingRestart = false; wanted = false; revision++;
+        ResetConnection();
+        directMeter = new(); link.Close(); Locate();
+    }
+    void ResetConnection()
+    {
+        uptime.Reset(); UpdatePower();
+        home.SetExit(null); home.SetRates(null, null);
+        status.Text = ""; tips.SetToolTip(status, null);
     }
     async Task Connect(bool reconnect = false)
     {
         if (busy || s.Selected() == null) return;
         if (!wanted && (origin == null || DateTime.UtcNow - located > TimeSpan.FromMinutes(1) || origin.IsCompletedSuccessfully && origin.Result == null)) Locate();
         int id = ++revision; busy = wanted = true;
-        uptime.Reset(); UpdatePower(); globe.Hold(); status.Text = ""; tips.SetToolTip(status, null);
+        ResetConnection();
         try
         {
             link.Close(reconnect && s.Kill && link.Nic != null && link.CanKeep);
-            var start = origin == null ? null : await origin;
+            if (origin != null) await origin;
             if (id != revision) return;
             await link.Start(s, s.Selected());
             if (id != revision) { link.Close(); return; }
             SavePings(); RefreshUI(); uptime.Restart(); UpdatePower();
-            try
-            {
-                var g = await link.Geo(); if (id != revision) return;
-                if (g is { } exit) globe.FocusCountry(exit.Code, exit.Lon, exit.Lat, start);
-                else { globe.Reset(); Diagnostics.Write("Exit coordinates unavailable"); }
-            }
-            catch (Exception geoError) { if (id == revision) globe.Reset(); Diagnostics.Write("Country lookup" + Diagnostics.Error(geoError)); }
+            _ = ShowExit(id);
         }
         catch (Exception e)
         {
@@ -244,6 +269,11 @@ partial class MainWindow : Form
             tips.SetToolTip(status, status.Text);
         }
         finally { busy = false; if (pendingRestart && wanted && !IsDisposed) { pendingRestart = false; _ = Connect(); } }
+    }
+    async Task ShowExit(int id)
+    {
+        var address = await link.ExitAddress();
+        if (!IsDisposed && id == revision) home.SetExit(address);
     }
     void FitPage()
     {
@@ -272,7 +302,7 @@ partial class MainWindow : Form
     }
     void Sheet(string title, Action<FlowLayoutPanel> fill)
     {
-        globe.Slide(false, true); page?.Dispose(); globe.Visible = false;
+        home.Slide(false, true); page?.Dispose(); home.Visible = false;
         Highlight(title == "Настройки" ? 2 : title == "Подписки" ? 0 : 1);
         var p = page = new ScrollPage { Anchor = AnchorStyles.Top | AnchorStyles.Left, FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 428, Height = stage.Height, Left = (stage.Width - 428) / 2 };
         stage.Controls.Add(p);
@@ -368,7 +398,7 @@ partial class MainWindow : Form
         if (busy) return;
         bool changed = s.Selected() != x;
         s.S = s.Current().Servers.IndexOf(x); if (!preview) s.Save();
-        RefreshUI(); globe.Slide(false);
+        RefreshUI(); home.Slide(false);
         if (changed && wanted) _ = Connect(); else if (!preview && string.IsNullOrEmpty(x.Ping)) _ = PingSelected();
     }
     bool measuring;
@@ -376,25 +406,25 @@ partial class MainWindow : Form
     {
         if (preview || !s.PingOnOpen) return;
         await Task.Delay(300);
-        if (!IsDisposed && globe.Expanded && s.PingOnOpen && s.Current() != null) await Measure();
+        if (!IsDisposed && home.Expanded && s.PingOnOpen && s.Current() != null) await Measure();
     }
     async Task Measure()
     {
         if (measuring || preview || s.Current() is not { } feed) return;
-        measuring = true; globe.Measuring(true);
+        measuring = true; home.Measuring(true);
         try
         {
             var queue = new Queue<Server>(feed.Servers);
             async Task Worker()
             {
-                while (!IsDisposed && globe.Expanded && feed == s.Current() && queue.TryDequeue(out var item))
+                while (!IsDisposed && home.Expanded && feed == s.Current() && queue.TryDequeue(out var item))
                 {
                     await MeasureServer(item);
                 }
             }
             await Task.WhenAll(Enumerable.Range(0, s.ParallelPing ? 4 : 1).Select(_ => Worker()));
         }
-        finally { SavePings(); measuring = false; if (!IsDisposed) globe.Measuring(false); }
+        finally { SavePings(); measuring = false; if (!IsDisposed) home.Measuring(false); }
     }
     readonly bool preview;
     bool pendingRestart;

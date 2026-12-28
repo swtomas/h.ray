@@ -8,15 +8,16 @@ sealed class RouteEditor : Panel
     readonly Label title = new() { Text = "Маршрутизация", Font = Typography.Create(12, true), TextAlign = ContentAlignment.MiddleLeft };
     readonly Label order = new() { Text = "Срабатывает первое подходящее правило.", ForeColor = Color.Silver };
     readonly SoftButton edit = new() { Glyph = "edit", BackColor = Color.FromArgb(52, 52, 52), AccessibleName = "Редактировать правила" };
-    readonly SoftButton add = new() { Glyph = "plus", BackColor = Color.White, ForeColor = Globe.Bg, AccessibleName = "Добавить правило" };
+    readonly SoftButton add = new() { Glyph = "plus", BackColor = Color.White, ForeColor = Theme.Bg, AccessibleName = "Добавить правило" };
     readonly Label outside = new() { Text = "Вне правил", TextAlign = ContentAlignment.MiddleLeft };
     readonly SoftButton fallback = new() { AccessibleName = "Вне правил" };
-    readonly SoftButton save = new() { Text = "Сохранить", BackColor = Color.White, ForeColor = Globe.Bg };
+    readonly SoftButton save = new() { Text = "Сохранить", BackColor = Color.White, ForeColor = Theme.Bg };
     readonly Label status = new() { TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
     readonly Action fitPage;
     readonly Action<RoutePlan> commit;
     readonly System.Windows.Forms.Timer scroll = new() { Interval = 35 };
     RouteRow dragging;
+    int grabY;
     RoutePlan saved;
     RouteTarget target;
     bool editing, arranging;
@@ -77,6 +78,7 @@ sealed class RouteEditor : Panel
 
     internal void Edit(bool enabled)
     {
+        if (dragging != null) Drag(null);
         editing = enabled;
         status.ForeColor = Color.Silver;
         status.Text = !editing && HasChanges ? "Есть несохранённые изменения" : "";
@@ -111,10 +113,14 @@ sealed class RouteEditor : Panel
         Changed();
     }
 
-    internal void Drag(RouteRow row)
+    internal void Drag(RouteRow row, int offset = 0)
     {
+        if (dragging == row) return;
         dragging = row;
+        grabY = offset;
         scroll.Enabled = row != null;
+        row?.BringToFront();
+        Arrange();
         Invalidate(true);
     }
 
@@ -131,7 +137,18 @@ sealed class RouteEditor : Panel
     internal void DragTo(int y)
     {
         if (dragging == null) return;
-        int to = Rows.Count(r => r != dragging && y > r.Top + r.Height / 2);
+        int slot = order.Bottom + 8, to = 0;
+        int top = Math.Clamp(y - grabY, slot, Math.Max(slot, outside.Top - 9 - dragging.Height));
+        // Compare adjacent insertion positions without counting the moving row's gap.
+        foreach (var other in Rows)
+        {
+            if (other == dragging) continue;
+            int step = other.Height + 9;
+            if (top < slot + step / 2) break;
+            slot += step;
+            to++;
+        }
+        dragging.Top = top;
         MoveRow(dragging, to);
     }
 
@@ -172,9 +189,9 @@ sealed class RouteEditor : Panel
             int y = order.Bottom + 8;
             foreach (var row in Rows)
             {
-                row.Location = new(pad, y);
+                row.Location = new(pad, row == dragging ? row.Top : y);
                 row.Arrange(w);
-                y = row.Bottom + 9;
+                y += row.Height + 9;
             }
             int actionWidth = Math.Min(170, w - 95);
             outside.Bounds = new(pad + 4, y, w - actionWidth - 4, 40);

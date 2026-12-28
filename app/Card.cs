@@ -1,8 +1,9 @@
 using System.Drawing.Drawing2D;
 using static System.Math;
 
-// The picker shares the globe's back buffer. No child windows move during animation.
-sealed class HomeCanvas : Globe
+using static Theme;
+
+sealed partial class HomeCanvas : Control
 {
     const int Row = 56, CapHeight = 44, Header = 35, Closed = 106;
     readonly System.Windows.Forms.Timer motion = new() { Interval = 15 };
@@ -19,7 +20,7 @@ sealed class HomeCanvas : Globe
     public bool Expanded { get; private set; }
     public event Action Toggle, OpenFeed, Opened, Measure;
     public event Action<Server> SelectServer;
-    protected override int ViewHeight => Max(1, Height - 116);
+
     List<Server> Items => state.Current()?.Servers;
     int Count => Items?.Count ?? 0;
     int VisibleRows => Min(Count, Max(1, (Height - 16 - CapHeight - Header) / Row));
@@ -36,7 +37,11 @@ sealed class HomeCanvas : Globe
     }
     public HomeCanvas(State state)
     {
-        this.state = state; Dock = DockStyle.Fill; TabStop = true; AccessibleName = "Подключение и серверы";
+        DoubleBuffered = true; ResizeRedraw = true; BackColor = Bg;
+        this.state = state;
+        frames.Tick += (_, _) => Invalidate(FlagBounds);
+        VisibleChanged += (_, _) => { if (!Visible) { frames.Stop(); pointer = null; } };
+        Dock = DockStyle.Fill; TabStop = true; AccessibleName = "Подключение и серверы";
         motion.Tick += (_, _) =>
         {
             double t = Min(1, elapsed.Elapsed.TotalMilliseconds / 280);
@@ -54,6 +59,7 @@ sealed class HomeCanvas : Globe
     {
         if (open && Count == 0) { OpenFeed?.Invoke(); return; }
         if (open && !Expanded) { offset = Clamp((state.S - VisibleRows / 2) * Row, 0, Limit); Focus(); Opened?.Invoke(); }
+        if (open) Aim(null);
         Expanded = open; from = amount; hover = -10; hint.RemoveAll();
         if (instant) { motion.Stop(); amount = open ? 1 : 0; Invalidate(); return; }
         elapsed.Restart(); motion.Start();
@@ -121,6 +127,7 @@ sealed class HomeCanvas : Globe
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        Aim(FlagBounds.Contains(e.Location) && !Area.Contains(e.Location) ? e.Location : null);
         int hit = Hit(e.Location);
         if (hit == hover) return;
         hover = hit; Cursor = hit == -10 ? Cursors.Default : Cursors.Hand;
@@ -128,15 +135,15 @@ sealed class HomeCanvas : Globe
         hint.SetToolTip(this, item == null ? null : item.Name + " · " + item.Info);
         Invalidate(Area);
     }
-    protected override void OnMouseLeave(EventArgs e) { hover = -10; Invalidate(Area); base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e) { Aim(null); hover = -10; Cursor = Cursors.Default; Invalidate(Area); base.OnMouseLeave(e); }
     void DrawRow(Graphics g, Server item, int y, int w, bool list)
     {
         string name = item?.Name ?? "Выбрать сервер";
         if (!labels.TryGetValue(name, out var label))
         {
             if (labels.Count >= 512) ClearLabels();
-            var (flag, text) = Flags.Split(name);
-            labels[name] = label = (flag, new RichLabel(text, title, 0));
+            var (code, text) = Flags.Split(name);
+            labels[name] = label = (Flags.Load(code), new RichLabel(text, title, 0));
         }
         int left = 14;
         if (label.Flag != null) { g.DrawImage(label.Flag, 13, y + 12, 32, 32); left = 52; }
@@ -160,10 +167,12 @@ sealed class HomeCanvas : Globe
         base.OnPaint(e);
         var g = e.Graphics; var box = Area; int w = box.Width, h = box.Height;
         if (w < 30) return;
+        DrawDashboard(g, e.ClipRectangle);
+        if (!box.IntersectsWith(e.ClipRectangle)) return;
         var saved = g.Save(); g.TranslateTransform(box.Left, box.Top); g.SmoothingMode = SmoothingMode.AntiAlias;
         using var bubble = new GraphicsPath();
         bubble.AddRoundedRectangle(new Rectangle(0, 0, w - 1, h - 1), new Size(26, 26));
-        using var gray = new SolidBrush(Color.FromArgb(43, 43, 43)); g.FillPath(gray, bubble);
+        using var gray = new SolidBrush(Surface); g.FillPath(gray, bubble);
         using var cap = new GraphicsPath();
         cap.AddArc(0, 0, 26, 26, 180, 90); cap.AddArc(w - 27, 0, 26, 26, 270, 90); cap.AddLine(w - 1, CapHeight, 0, CapHeight); cap.CloseFigure();
         g.FillPath(hover == -1 ? Brushes.Gainsboro : Brushes.White, cap);
@@ -201,7 +210,7 @@ sealed class HomeCanvas : Globe
     void ClearLabels() { foreach (var pair in labels.Values) pair.Flag?.Dispose(); labels.Clear(); descriptions.Clear(); }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { motion.Dispose(); title.Dispose(); small.Dispose(); symbol.Dispose(); hint.Dispose(); ClearLabels(); }
+        if (disposing) { frames.Dispose(); directFlag?.Dispose(); exitFlag?.Dispose(); motion.Dispose(); title.Dispose(); small.Dispose(); symbol.Dispose(); hint.Dispose(); ClearLabels(); }
         base.Dispose(disposing);
     }
 }

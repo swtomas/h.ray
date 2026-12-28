@@ -21,9 +21,11 @@ partial class MainWindow
             bitmap.Save("app/obj/" + name + ".png");
         }
         using var heading = Typography.Create(12, true);
-        if (f.Font.Name != "Nunito Medium" || heading.Name != "Nunito" || !heading.Bold)
-            throw new Exception($"Missing Nunito fonts ({f.Font.Name}, {heading.Name})");
-        f.ShowInTaskbar = false; f.Opacity = 0; f.Show(); Save("small"); f.globe.CheckDrag();
+        if (f.Font.Name != "Segoe UI" || heading.Name != "Segoe UI Semibold")
+            throw new Exception($"Missing fonts ({f.Font.Name}, {heading.Name})");
+        f.home.SetDirect(new("192.0.2.33", "DE"));
+        f.home.SetRates(new(281000, 37000), null);
+        f.ShowInTaskbar = false; f.Opacity = 0; f.Show(); Pump(1400); Save("small");
         var trayMenu = f.tray.ContextMenuStrip;
         trayMenu.Opacity = 0;
         trayMenu.Show(f, 0, 0);
@@ -33,12 +35,12 @@ partial class MainWindow
             throw new Exception("Tray menu size");
         trayMenu.Close();
         static void Pump(int ms) { var watch = Stopwatch.StartNew(); while (watch.ElapsedMilliseconds < ms) { Application.DoEvents(); Thread.Sleep(5); } }
-        f.globe.Slide(true); Pump(300); Save("short");
-        f.globe.Slide(false, true);
+        f.home.Slide(true); Pump(300); Save("short");
+        f.home.Slide(false, true);
         for (int i = 0; i < 6; i++) state.Feeds[0].Servers.Add(new Server("🇩🇪 Германия " + (i + 1), "vless · xhttp · tls", new J()) { Ping = "52 мс" });
-        f.globe.Slide(true); Pump(125); Save("opening"); Pump(205); Save("servers");
-        for (int n = 0; n < 8; n++) f.globe.Wheel(new HandledMouseEventArgs(MouseButtons.None, 0, 20, 20, -120));
-        if (!f.globe.AtBottom) throw new Exception("Wheel scrolling failed");
+        f.home.Slide(true); Pump(125); Save("opening"); Pump(205); Save("servers");
+        for (int n = 0; n < 8; n++) f.home.Wheel(new HandledMouseEventArgs(MouseButtons.None, 0, 20, 20, -120));
+        if (!f.home.AtBottom) throw new Exception("Wheel scrolling failed");
         Save("scrolled");
         f.Settings(); Save("settings");
         var original = f.Size;
@@ -97,7 +99,12 @@ partial class MainWindow
         if (state.Routing != null) throw new Exception("Invalid category saved");
         geo.Controls.OfType<SoftButton>().Single(b => b.Text == "google").PerformClick();
         if (geo.Value.Text != "google" || !geo.ValidateInput()) throw new Exception("Category completion");
-        routes.Drag(geo);
+        int top = geo.Top;
+        routes.Drag(geo, 20);
+        routes.DragTo(top - 10);
+        if (geo.Top != top - 30 || routes.Rows[1] != geo || routes.Controls.GetChildIndex(geo) != 0)
+            throw new Exception("Drag offset or stacking");
+        Save("drag");
         routes.DragTo(row.Top + 2);
         routes.Drag(null);
         routes.AddRule();
@@ -146,23 +153,34 @@ partial class MainWindow
         if (Diagnostics.Classify("Failed to open Wintun secret.example").Contains("secret")) throw new Exception("Log filter");
         f.Feeds(); Save("feeds"); f.Size = new(300, 500); Save("feeds-narrow"); f.Size = original;
         state.Feeds[0].Servers[0] = new Server("🇷🇺 Россия", "YouTube без рекламы", new J()) { Ping = "75 мс" };
-        f.Home(); f.uptime.Start(); f.UpdatePower(); f.globe.FocusCountry("RU", 37, 55, (-74, 40));
+        f.Home(); f.uptime.Start(); f.UpdatePower(); f.home.SetExit(new("203.0.113.24", "RU"));
+        f.home.SetRates(new(4500000, 80000), new(18517000, 1850000));
         f.OfferUpdate("1.2"); Save("update"); f.updatePanel.Dispose();
         var timing = new List<double>();
-        using (var b = new Bitmap(f.globe.Width, f.globe.Height))
+        using (var b = new Bitmap(f.home.Width, f.home.Height))
         {
             var frame = Stopwatch.StartNew();
             for (int i = 0; i < 125; i++)
             {
                 long start = Stopwatch.GetTimestamp();
-                f.globe.DrawToBitmap(b, f.globe.ClientRectangle);
+                f.home.DrawToBitmap(b, f.home.ClientRectangle);
                 timing.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
                 Thread.Sleep(Math.Max(0, (int)((i + 1) * 16 - frame.Elapsed.TotalMilliseconds)));
             }
             timing.Sort(); Console.WriteLine($"Render ms p50={timing[62]:F2} p95={timing[118]:F2} max={timing[^1]:F2}");
         }
-        f.UpdatePower(); if (f.tray.Icon != f.connected || f.Icon != f.connected) throw new Exception("Badge"); Save("connected"); f.globe.CheckDrag(); Pump(860); f.globe.Hold(); Pump(330); Save("holding"); state.Feeds[0].Servers[0] = new Server("🇯🇵 Япония", "vless · tls", new J()) { Ping = "95 мс" }; f.RefreshUI(); f.globe.FocusCountry("JP", 139, 35, (37, 55));
-        var clock = Stopwatch.StartNew(); while (clock.ElapsedMilliseconds < 2750) { Application.DoEvents(); Thread.Sleep(16); }
-        Save("region"); state.Feeds[0].Servers[0] = new Server("🇸🇪 Швеция", "vless · xhttp · tls", new J()) { Ping = "48 мс" }; f.RefreshUI(); f.globe.FocusCountry("SE", 18, 59, (37, 55)); Thread.Sleep(2700); Save("sweden"); f.globe.Reset(); f.uptime.Reset(); f.UpdatePower(); Thread.Sleep(480); Save("reverse"); Thread.Sleep(2200); Save("returned"); if (f.tray.Icon != f.normal || f.Icon != f.normal) throw new Exception("Badge reset"); f.Size = new(1063, 582); Save("wide"); f.tray.Dispose();
+        f.UpdatePower(); if (f.tray.Icon != f.connected || f.Icon != f.connected) throw new Exception("Badge"); Save("connected");
+        f.home.Aim(new Point(f.home.Width / 2, f.home.Height / 6));
+        Pump(420); Save("repel");
+        f.home.Aim(null); Pump(1100); Save("return");
+        state.Feeds[0].Servers[0] = new Server("🇯🇵 Япония", "vless · tls", new J()) { Ping = "95 мс" };
+        f.home.SetExit(new("2001:db8:1200:2::8", "JP"));
+        Pump(570); Save("wave");
+        Pump(850); Save("region");
+        f.Size = new(300, 460); Save("minimum");
+        f.Size = new(1063, 582); Save("wide");
+        f.home.SetExit(null); f.uptime.Reset(); f.UpdatePower();
+        if (f.tray.Icon != f.normal || f.Icon != f.normal) throw new Exception("Badge reset");
+        f.tray.Dispose();
     }
 }

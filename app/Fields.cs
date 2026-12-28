@@ -29,7 +29,7 @@ sealed class InputField : Panel
         Editor.Leave += (_, _) => Invalidate();
         if (submit != null)
         {
-            add = new SoftButton { Glyph = "plus", BackColor = Color.White, ForeColor = Globe.Bg, AccessibleName = "Добавить подписку" };
+            add = new SoftButton { Glyph = "plus", BackColor = Color.White, ForeColor = Theme.Bg, AccessibleName = "Добавить подписку" };
             add.Click += (_, _) => submit();
             Editor.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; submit(); } };
             Controls.Add(add);

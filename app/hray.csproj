@@ -3,8 +3,8 @@
 <Version>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../version.txt').Trim())</Version>
 <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion><ApplicationIcon>shield.ico</ApplicationIcon><OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><ImplicitUsings>enable</ImplicitUsings><AssemblyName>h.ray</AssemblyName><RuntimeIdentifier>win-x64</RuntimeIdentifier></PropertyGroup>
 <ItemGroup>
-<EmbeddedResource Include="fonts/*.ttf" LogicalName="%(Filename)%(Extension)" />
+<EmbeddedResource Include="grab.cur" LogicalName="grab.cur"/>
 <Reference Include="System.ServiceProcess.ServiceController" HintPath="$(MSBuildSDKsPath)/../runtimes/win/lib/net10.0/System.ServiceProcess.ServiceController.dll"/>
-<Content Include="../world.json;flags/**/*;fonts/OFL.txt;emoji/**/*" CopyToOutputDirectory="PreserveNewest"/>
+<Content Include="flags/**/*;emoji/**/*" CopyToOutputDirectory="PreserveNewest"/>
 <Content Include="../Xray-windows-64/*" Exclude="../Xray-windows-64/xray_no_window.*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
 </ItemGroup></Project>
