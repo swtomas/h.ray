@@ -47,9 +47,9 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
    f.Text="Установка h.ray";f.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
    f.StartPosition=FormStartPosition.CenterScreen;f.FormBorderStyle=FormBorderStyle.FixedDialog;
    f.MaximizeBox=false;f.MinimizeBox=false;f.BackColor=Color.FromArgb(25,25,25);f.ForeColor=Color.White;
-   f.Font=new Font("Segoe UI",10);f.ClientSize=new Size(490,295);
-   var brand=new Label{Text="h.ray",Bounds=new Rectangle(28,20,410,44),Font=new Font("Segoe UI",20,FontStyle.Bold)};
-   var heading=new Label{Text=File.Exists(exe)?"Обновление клиента":"Установка клиента",Bounds=new Rectangle(30,83,430,32),Font=new Font("Segoe UI",14,FontStyle.Bold)};
+   f.Font=Typography.Create(10);f.ClientSize=new Size(490,295);
+   var brand=new Label{Text="h.ray",Bounds=new Rectangle(28,20,410,44),Font=Typography.Create(20,true)};
+   var heading=new Label{Text=File.Exists(exe)?"Обновление клиента":"Установка клиента",Bounds=new Rectangle(30,83,430,32),Font=Typography.Create(14,true)};
    var text=new Label{Text="Клиент и служба Xray TUN будут установлены в\r\n"+root,Bounds=new Rectangle(31,122,425,54),ForeColor=Color.Silver};
    var launch=new CheckBox{Text="Запустить h.ray после установки",Checked=true,Visible=false,Bounds=new Rectangle(33,178,415,30)};
    var progress=new ProgressBar{Visible=false,Style=ProgressBarStyle.Marquee,Bounds=new Rectangle(33,183,424,6)};
