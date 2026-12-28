@@ -51,7 +51,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
    var brand=new Label{Text="h.ray",Bounds=new Rectangle(28,20,410,44),Font=Typography.Create(20,true)};
    var heading=new Label{Text=File.Exists(exe)?"Обновление клиента":"Установка клиента",Bounds=new Rectangle(30,83,430,32),Font=Typography.Create(14,true)};
    var text=new Label{Text="Клиент и служба Xray TUN будут установлены в\r\n"+root,Bounds=new Rectangle(31,122,425,54),ForeColor=Color.Silver};
-   var launch=new CheckBox{Text="Запустить h.ray после установки",Checked=true,Visible=false,Bounds=new Rectangle(33,178,415,30)};
+   var launch=new CheckBox{Text="Запустить h.ray",Checked=true,Visible=false,Bounds=new Rectangle(33,178,415,30)};
    var progress=new ProgressBar{Visible=false,Style=ProgressBarStyle.Marquee,Bounds=new Rectangle(33,183,424,6)};
    var next=new Button{Text=File.Exists(exe)?"Обновить":"Установить",BackColor=Color.White,ForeColor=Color.Black,FlatStyle=FlatStyle.Flat,Bounds=new Rectangle(281,228,176,40)};
    var cancel=new Button{Text="Отмена",BackColor=Color.FromArgb(45,45,45),FlatStyle=FlatStyle.Flat,Bounds=new Rectangle(33,228,120,40)};
@@ -115,7 +115,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
     File.Delete(shortcut);
     Registry.LocalMachine.DeleteSubKey(uninstall,false);
     using(var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true))if(key!=null)key.DeleteValue("h.ray",false);
-    
+
     foreach(var file in File.ReadAllLines(Path.Combine(root,"installed.txt"))){
      var dest=Path.GetFullPath(Path.Combine(root,file));
      if(dest.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase)){if(dest.Equals(Application.ExecutablePath,StringComparison.OrdinalIgnoreCase))MoveFileEx(dest,null,4);else File.Delete(dest);}
@@ -135,7 +135,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
     }
    }
    var uninstaller=Path.Combine(root,"Uninstall.exe");
-   
+
    Sc((exists?"config":"create")+" hray binPath= \"\\\""+exe+"\\\" --service\" start= auto DisplayName= \"h.ray TUN\"");
    Sc("failure hray reset= 86400 actions= restart/3000/restart/10000/restart/30000");
    Sc("start hray");

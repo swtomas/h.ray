@@ -13,7 +13,7 @@ record Server(string Name, string Info, J Config)
 {
     public string Ping = "";
     [System.Text.Json.Serialization.JsonIgnore] public bool Measuring;
-    [System.Text.Json.Serialization.JsonIgnore] public string PingText => Measuring && Ping == "" ? "…" : Ping;
+    [System.Text.Json.Serialization.JsonIgnore] public string PingText => Measuring ? "…" : Ping ?? "";
 }
 class Feed
 {

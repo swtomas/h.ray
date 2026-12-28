@@ -13,7 +13,12 @@ partial class MainWindow
             if (!hidden.Visible) throw new Exception("Tray restore");
             hidden.tray.Dispose();
         }
-        using var f = new MainWindow(state);
+        var measured = new List<Server>();
+        using var f = new MainWindow(state, (_, server) =>
+        {
+            measured.Add(server);
+            return Task.CompletedTask;
+        });
         void Save(string name)
         {
             f.CreateControl(); f.PerformLayout();
@@ -43,13 +48,16 @@ partial class MainWindow
             throw new Exception("Tray menu size");
         trayMenu.Close();
         static void Pump(int ms) { var watch = Stopwatch.StartNew(); while (watch.ElapsedMilliseconds < ms) { Application.DoEvents(); Thread.Sleep(5); } }
-        f.home.Slide(true); Pump(300); Save("short");
-        f.home.Slide(false, true);
         for (int i = 0; i < 6; i++) state.Feeds[0].Servers.Add(new Server("🇩🇪 Германия " + (i + 1), "vless · xhttp · tls", new J()) { Ping = "52 мс" });
-        f.home.Slide(true); Pump(125); Save("opening"); Pump(205); Save("servers");
-        for (int n = 0; n < 8; n++) f.home.Wheel(new HandledMouseEventArgs(MouseButtons.None, 0, 20, 20, -120));
-        if (!f.home.AtBottom) throw new Exception("Wheel scrolling failed");
-        Save("scrolled");
+        f.redrawFeeds();
+        var tools = f.subscriptions.Controls.OfType<FeedCard>().Single().Controls.OfType<SoftButton>();
+        var gauge = tools.Single(b => b.Glyph == "ping");
+        if (gauge.Right > tools.Single(b => b.Glyph == "refresh").Left) throw new Exception("Ping control");
+        tools.Single(b => b.Glyph == "collapse").PerformClick();
+        gauge.PerformClick();
+        if (!measured.SequenceEqual(state.Feeds[0].Servers)) throw new Exception("Ping collapsed subscription");
+        tools.Single(b => b.Glyph == "expand").PerformClick();
+        Save("servers");
         f.settings.PerformClick(); Save("settings");
         var original = f.Size;
         f.Size = new(300, 500); f.page.MoveBy(2000); Save("settings-bottom");
@@ -194,6 +202,11 @@ partial class MainWindow
         f.home.SetExit(null); f.uptime.Reset(); f.UpdatePower();
         f.home.SetStatus(""); Pump(320); Save("collapse"); Pump(520); Save("disconnected");
         if (f.tray.Icon != f.normal || f.Icon != f.normal) throw new Exception("Badge reset");
-        f.tray.Dispose();
+        f.OfferUpdate("1.2");
+        f.quit = true;
+        f.FormClosed += (_, _) => Application.ExitThread();
+        f.BeginInvoke(f.Close);
+        Application.Run();
+        if (!f.IsDisposed) throw new Exception("Update shutdown");
     }
 }

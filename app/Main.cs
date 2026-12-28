@@ -86,9 +86,11 @@ partial class MainWindow : Form
         if (subscriptions.Controls.Count > 0) subscriptions.Fit();
         FitPage();
     }
-    public MainWindow(State demo = null)
+    readonly Func<State, Server, Task> ping;
+    public MainWindow(State demo = null, Func<State, Server, Task> probe = null)
     {
-        preview = demo != null; s = demo ?? State.Read(); home = new(s);
+        ping = probe ?? link.Ping;
+        preview = demo != null; s = demo ?? State.Read(); home = new();
         normal = Icon = Icon.ExtractAssociatedIcon(Path.Combine(AppContext.BaseDirectory, "h.ray.exe")) ?? (Icon)SystemIcons.Application.Clone();
         connected = Badge.Create(normal);
         Disposed += (_, _) => { normal.Dispose(); connected.Dispose(); };
@@ -115,8 +117,7 @@ partial class MainWindow : Form
         layout.Controls.Add(stage); stage.Controls.AddRange([left, home]);
         left.Controls.Add(subscriptions);
         stage.Resize += (_, _) => LayoutStage();
-        home.Toggle += Toggle; home.OpenFeed += Feeds; home.SelectServer += SelectServer;
-        home.Measure += () => _ = Measure(); home.Opened += () => _ = MeasureAfterOpen();
+        home.Toggle += Toggle;
         clockTick.Tick += (_, _) => UpdatePower(); clockTick.Start();
         if (!preview) StartSampling();
         Disposed += (_, _) => clockTick.Dispose();
@@ -139,9 +140,8 @@ partial class MainWindow : Form
         }
         Disposed += (_, _) => { tips.Dispose(); menu.Dispose(); };
         tray = new() { Icon = Icon, Text = "h.ray", Visible = true, ContextMenuStrip = menu }; tray.DoubleClick += (_, _) => Restore();
-        Disposed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); };
         tray.BalloonTipClicked += (_, _) => { Restore(); if (updatePanel != null) Home(); };
-        FormClosing += (_, e) => { if (!quit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); return; } wanted = false; revision++; link.Close(); tray.Dispose(); };
+        FormClosing += (_, e) => { if (!quit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); return; } wanted = false; revision++; if (!preview) link.Close(); tray.Dispose(); };
         RefreshUI();
         var watch = new System.Windows.Forms.Timer { Interval = 5000 }; int count = 0;
         watch.Tick += async (_, _) =>
@@ -155,12 +155,23 @@ partial class MainWindow : Form
                     if (s.Switch && s.Current()?.Servers.Count > 1) { s.S = (s.S + 1) % s.Current().Servers.Count; s.Save(); RefreshUI(); }
                     await Connect(true);
                 }
+                if (IsDisposed || quit) return;
                 if (!wanted && DateTime.UtcNow - located > TimeSpan.FromMinutes(5)) Locate();
                 var expired = s.Feeds.FirstOrDefault(x => DateTime.UtcNow > x.Updated.AddHours(x.Hours));
-                if (expired != null && !busy && page == null && subscriptions.Enabled && !home.Expanded) { expired.Updated = DateTime.UtcNow; await Import(expired.Url, true); }
+                if (expired != null && !busy && page == null && subscriptions.Enabled) { expired.Updated = DateTime.UtcNow; await Import(expired.Url, true); }
             }
-            finally { watch.Start(); }
+            finally { if (!IsDisposed && !quit) watch.Start(); }
         }; Disposed += (_, _) => watch.Dispose(); if (!preview) watch.Start();
+    }
+    protected override void Dispose(bool disposing)
+    {
+        // Close() and the owning using statement can both dispose the form.
+        if (disposing && !IsDisposed && !Disposing)
+        {
+            lifetime.Cancel();
+            lifetime.Dispose();
+        }
+        base.Dispose(disposing);
     }
     void BeginStartup(bool login)
     {
@@ -186,7 +197,7 @@ partial class MainWindow : Form
     {
         if (server.Measuring) return;
         server.Measuring = true; RefreshUI();
-        try { await link.Ping(s, server); }
+        try { await ping(s, server); }
         finally { server.Measuring = false; if (!IsDisposed) RefreshUI(); }
     }
     void SavePings()
@@ -199,7 +210,6 @@ partial class MainWindow : Form
     void RefreshUI() { home.Invalidate(); subscriptions.Invalidate(true); if (mode != null && !mode.IsDisposed) mode.Selected = s.Mode; }
     void Toggle()
     {
-        if (home.Expanded) home.Slide(false);
         if (wanted) { Disconnect(); return; }
         if (busy) return;
         if (s.Selected() == null) { Feeds(); return; }
@@ -306,7 +316,7 @@ partial class MainWindow : Form
     }
     void Sheet(string title, Action<FlowLayoutPanel> fill)
     {
-        home.Slide(false, true); page?.Dispose(); left.Visible = home.Visible = false;
+        page?.Dispose(); left.Visible = home.Visible = false;
         settings.Text = "Назад";
         var p = page = new ScrollPage { Anchor = AnchorStyles.Top | AnchorStyles.Left, FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 428, Height = stage.Height, Left = (stage.Width - 428) / 2 };
         stage.Controls.Add(p);
@@ -318,6 +328,7 @@ partial class MainWindow : Form
         try
         {
             var f = await Feed.Load(url, s.HW);
+            if (IsDisposed || quit) return false;
             int i = s.Feeds.FindIndex(x => x.Url == f.Url);
             if (i < 0) { s.Feeds.Add(f); if (s.Feeds.Count == 1) { s.F = s.S = 0; expanded.Add(f.Url); } }
             else
@@ -340,7 +351,7 @@ partial class MainWindow : Form
         }
         catch (Exception e)
         {
-            if (!silent) MessageBox.Show(this, e is JsonException ? "Ожидается подписка Xray JSON" : e.Message, "Подписка");
+            if (!silent && !IsDisposed && !quit) MessageBox.Show(this, e is JsonException ? "Ожидается подписка Xray JSON" : e.Message, "Подписка");
             return false;
         }
     }
@@ -353,9 +364,6 @@ partial class MainWindow : Form
     void BuildSubscriptions()
     {
         var p = subscriptions;
-        var heading = Txt("Подписки", 40);
-        heading.Font = Typography.Create(16, true); heading.ForeColor = Color.White;
-        p.Controls.Add(heading);
         InputField field = null;
         async void Submit(string url, bool clear)
         {
@@ -372,7 +380,7 @@ partial class MainWindow : Form
         p.Controls.Add(field);
         void Draw()
         {
-            while (p.Controls.Count > 2) p.Controls[2].Dispose();
+            while (p.Controls.Count > 1) p.Controls[1].Dispose();
             foreach (var item in s.Feeds)
             {
                 var card = new FeedCard(item, s, home, expanded.Contains(item.Url), open =>
@@ -388,13 +396,13 @@ partial class MainWindow : Form
                     if (s.F != i) s.ChooseFeed(i);
                     if (server != null) s.S = item.Servers.IndexOf(server);
                     if (!preview) s.Save();
-                    RefreshUI(); home.Slide(false, true);
+                    RefreshUI();
                     if (wanted && old != s.Selected())
                     {
                         if (s.Selected() == null) Disconnect(); else _ = Connect();
                     }
                     else if (!preview && !wanted && s.Selected()?.Ping == "") _ = PingSelected();
-                }, () => Submit(item.Url, false), () =>
+                }, () => Measure(item), () => Submit(item.Url, false), () =>
                 {
                     int i = s.Feeds.IndexOf(item);
                     if (i < 0 || busy) return;
@@ -410,39 +418,23 @@ partial class MainWindow : Form
         redrawFeeds = Draw;
         Draw();
     }
-    void SelectServer(Server x)
+    readonly HashSet<Feed> measuring = new();
+    async Task Measure(Feed feed)
     {
-        if (busy) return;
-        bool changed = s.Selected() != x;
-        s.S = s.Current().Servers.IndexOf(x); if (!preview) s.Save();
-        RefreshUI(); home.Slide(false);
-        if (changed && wanted) _ = Connect(); else if (!preview && string.IsNullOrEmpty(x.Ping)) _ = PingSelected();
-    }
-    bool measuring;
-    async Task MeasureAfterOpen()
-    {
-        if (preview || !s.PingOnOpen) return;
-        await Task.Delay(300);
-        if (!IsDisposed && home.Expanded && s.PingOnOpen && s.Current() != null) await Measure();
-    }
-    async Task Measure(Feed opened = null)
-    {
-        var feed = opened ?? s.Current();
-        if (measuring || preview || feed == null) return;
-        measuring = true; home.Measuring(true);
+        if (!measuring.Add(feed)) return;
         try
         {
             var queue = new Queue<Server>(feed.Servers);
             async Task Worker()
             {
-                while (!IsDisposed && (opened == null ? home.Expanded && feed == s.Current() : expanded.Contains(feed.Url) && s.Feeds.Contains(feed)) && queue.TryDequeue(out var item))
+                while (!IsDisposed && !quit && s.Feeds.Contains(feed) && queue.TryDequeue(out var item))
                 {
                     await MeasureServer(item);
                 }
             }
             await Task.WhenAll(Enumerable.Range(0, s.ParallelPing ? 4 : 1).Select(_ => Worker()));
         }
-        finally { SavePings(); measuring = false; if (!IsDisposed) home.Measuring(false); }
+        finally { SavePings(); measuring.Remove(feed); }
     }
     readonly bool preview;
     bool pendingRestart;

@@ -39,7 +39,7 @@ class SoftButton : Button
             path.AddArc(0, Height - 29, 28, 28, 90, 90);
             path.CloseFigure();
         }
-        else path.AddRoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), new Size(12, 12));
+        else path.AddRoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), Glyph == "power" ? new Size(26, 26) : new Size(12, 12));
         Color bg = BackColor;
         if (over && Enabled) bg = bg == Color.White ? Color.FromArgb(229, 229, 229) : Color.FromArgb(61, 61, 61);
         using var brush = new SolidBrush(bg); g.FillPath(brush, path);
@@ -69,6 +69,23 @@ class SoftButton : Button
                         for (int y = -6; y <= 6; y += 6)
                             for (int x = -3; x <= 3; x += 6)
                                 g.FillEllipse(dots, x - 1.5f, y - 1.5f, 3, 3);
+                    break;
+                case "power":
+                    g.ResetTransform();
+                    int xCenter = (Width - TextRenderer.MeasureText(Text, Font).Width) / 2 - 9;
+                    int yCenter = Height / 2;
+                    g.DrawArc(pen, xCenter - 7, yCenter - 7, 14, 14, -60, 300);
+                    g.DrawLine(pen, xCenter, yCenter - 8, xCenter, yCenter - 1);
+                    TextRenderer.DrawText(g, Text, Font, new Rectangle(24, 0, Width - 24, Height), fg, flags);
+                    break;
+                case "ping":
+                    g.DrawArc(pen, -9, -7, 18, 18, 150, 240);
+                    g.DrawLine(pen, -8, 6, 8, 6);
+                    g.DrawLine(pen, 0, 2, 4, -3);
+                    g.DrawLine(pen, 0, -7, 0, -5);
+                    g.DrawLine(pen, -7, -3, -5, -2);
+                    g.DrawLine(pen, 7, -3, 5, -2);
+                    g.DrawEllipse(pen, -1, 1, 2, 2);
                     break;
                 case "refresh":
                     g.DrawArc(pen, -8, -8, 16, 16, 0, 311);
@@ -101,7 +118,7 @@ class FeedCard : Panel
     readonly string note;
     readonly Font title = Typography.Create(13, true), small = Typography.Create(9);
     RichLabel description, heading;
-    public FeedCard(Feed feed, State state, HomeCanvas home, bool open, Action<bool> toggle, Action<Server> select, Action refresh, Action remove)
+    public FeedCard(Feed feed, State state, HomeCanvas home, bool open, Action<bool> toggle, Action<Server> select, Func<Task> ping, Action refresh, Action remove)
     {
         DoubleBuffered = true; item = feed; this.state = state; this.home = home; this.open = open; this.select = select; Cursor = Cursors.Hand; Width = 400; Margin = new(3, 8, 3, 6);
         BackColor = Color.FromArgb(36, 36, 36);
@@ -110,7 +127,7 @@ class FeedCard : Panel
         void Fit()
         {
             description = new RichLabel(note, Font, Math.Max(60, Width - 40), true);
-            heading = new RichLabel(item.Title, title, Width - 142);
+            heading = new RichLabel(item.Title, title, Width - 178);
             header = description.Height + 176;
             Height = header + (this.open ? item.Servers.Count * Row + 10 : 0);
         }
@@ -131,12 +148,21 @@ class FeedCard : Panel
             UpdateArrow(); Fit(); toggle(this.open); Invalidate();
         };
         Controls.Add(arrow); UpdateArrow();
-        void Tool(string glyph, string label, int right, Action click)
+        SoftButton Tool(string glyph, string label, int right, Action click = null)
         {
             var b = new SoftButton { Glyph = glyph, AccessibleName = label, BackColor = BackColor, ForeColor = Color.Silver, Bounds = new(Width - right, 14, 32, 32), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            b.Click += (_, _) => click(); Controls.Add(b);
+            if (click != null) b.Click += (_, _) => click();
+            Controls.Add(b);
             var tip = new ToolTip(); tip.SetToolTip(b, label); b.Disposed += (_, _) => tip.Dispose();
+            return b;
         }
+        var gauge = Tool("ping", "Измерить задержку серверов", 120);
+        gauge.Click += async (_, _) =>
+        {
+            gauge.Enabled = false;
+            try { await ping(); }
+            finally { if (!gauge.IsDisposed) gauge.Enabled = true; }
+        };
         Tool("refresh", "Обновить", 84, refresh); Tool("delete", "Удалить", 48, remove);
         AccessibleName = item.Title; TabStop = true;
     }
@@ -159,12 +185,13 @@ class FeedCard : Panel
         var g = e.Graphics; g.Clear(Parent.BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = new GraphicsPath(); path.AddRoundedRectangle(new Rectangle(1, 1, Width - 3, Height - 3), new Size(36, 36));
         bool active = state.Current() == item;
-        using var pen = new Pen(active ? Color.WhiteSmoke : Focused ? Color.Gray : Color.FromArgb(51, 51, 51), active ? 2.5f : 1f);
-        using var bg = new SolidBrush(BackColor); g.FillPath(bg, path); g.DrawPath(pen, path);
+        using var bg = new SolidBrush(BackColor);
+        g.FillPath(bg, path);
+        if (Focused && ShowFocusCues) g.DrawPath(Pens.Gray, path);
         var muted = Color.FromArgb(174, 174, 174); var data = item.Details();
         const TextFormatFlags line = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
         void Print(string t, Font font, int top, int width, Color color, bool right = false) => TextRenderer.DrawText(g, t, font, new Rectangle(18, top, width, 24), color, line | (right ? TextFormatFlags.Right : 0));
-        heading.Draw(g, new Rectangle(48, 16, Width - 142, 26), Color.White);
+        heading.Draw(g, new Rectangle(48, 16, Width - 178, 26), Color.White);
         Print(data.Expiry, small, 41, Width - 36, muted);
         description.Draw(g, new Rectangle(20, 74, Width - 40, description.Height), Color.Gainsboro);
         int y = header - 88;
@@ -185,7 +212,7 @@ class FeedCard : Panel
                 using var highlight = new SolidBrush(selected ? Color.FromArgb(65, 65, 65) : Theme.Surface);
                 g.FillRoundedRectangle(highlight, new Rectangle(8, top + 1, Width - 16, Row - 2), new Size(14, 14));
             }
-            home.DrawRow(g, item.Servers[i], top, Width, true);
+            home.DrawRow(g, item.Servers[i], top, Width);
         }
     }
 }

@@ -39,3 +39,4 @@ state.bin*
 /subscriptions.json
 /logs/
 /setup/Version.g.cs
+/setup/installer.ico

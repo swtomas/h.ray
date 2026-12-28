@@ -17,15 +17,15 @@ sealed partial class HomeCanvas
     Bitmap directFlag, exitFlag;
     Traffic? directRate, vpnRate;
 
-    // Keep the dashboard anchored while the server list slides over it.
-    int PanelBottom => Height - Closed - 15;
+    int PanelBottom => power.Top - 12;
     Rectangle FlagBounds => new(0, 0, Width, Max(0, Min((int)(Height * .37), PanelBottom - 172)));
     Rectangle PanelBounds
     {
         get
         {
             int height = Min(300, PanelBottom - FlagBounds.Bottom - 6);
-            return new(Area.X, PanelBottom - height, Area.Width, height);
+            int width = Min(316, Width - 24);
+            return new((Width - width) / 2, PanelBottom - height, width, height);
         }
     }
 
