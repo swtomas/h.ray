@@ -36,7 +36,7 @@ sealed class ParticleFlag
     {
         public Vector2 Home, Offset, Velocity;
         public float Delay;
-        public Color Color;
+        public Color Color, Previous;
     }
 
     Dot[] dots = [];
@@ -46,12 +46,21 @@ sealed class ParticleFlag
     readonly Stopwatch animation = new();
     long lastFrame;
     public bool Moving { get; private set; }
-    public void Restart() => area = Size.Empty;
+    bool collapsing;
 
     public void Prepare(Size size, string code)
     {
         if (area == size && country == code) return;
-        bool animate = area.IsEmpty || country != code;
+        if (code == null)
+        {
+            if (country != null) { collapsing = true; animation.Restart(); }
+            country = null;
+            area = size;
+            return;
+        }
+        bool animate = country != code;
+        bool replace = country != null && animate && area == size;
+        collapsing = false;
         area = size;
         country = code;
         using var flag = Flags.Load(code);
@@ -66,15 +75,23 @@ sealed class ParticleFlag
             float u = (i + .5f) / columns, v = (j + .5f) / rows;
             // The supplied square flag images have transparent horizontal margins.
             var color = flag?.GetPixel((int)(flag.Width * u), (int)(flag.Height * (.125f + .75f * v))) ?? Color.DimGray;
-            if (color.A < 100) continue;
+
             grid.Add(new Dot
             {
                 Home = new(size.Width * .5f + width * (u - .5f), size.Height * .5f + rows * pitch * (v - .5f)),
                 Delay = (u * .72f + v * .28f) * 780 + 35 * MathF.Sin(8 * v + u * 4),
-                Color = Color.FromArgb(Max(36, (int)color.R), Max(36, (int)color.G), Max(36, (int)color.B))
+                Color = color.A < 100 ? Color.Transparent : Color.FromArgb(Max(36, (int)color.R), Max(36, (int)color.G), Max(36, (int)color.B))
             });
         }
-        dots = grid.ToArray();
+        var next = grid.ToArray();
+        if (replace && dots.Length == next.Length)
+            for (int i = 0; i < next.Length; i++)
+            {
+                next[i].Previous = dots[i].Color;
+                next[i].Offset = dots[i].Offset;
+                next[i].Velocity = dots[i].Velocity;
+            }
+        dots = next;
         if (animate) animation.Restart();
         lastFrame = animation.ElapsedMilliseconds;
         Moving = true;
@@ -83,6 +100,8 @@ sealed class ParticleFlag
     public void Draw(Graphics g, Point? pointer)
     {
         long now = animation.ElapsedMilliseconds;
+        if (collapsing && now >= 700) { dots = []; collapsing = false; }
+        if (dots.Length == 0) { Moving = false; return; }
         float dt = Clamp((now - lastFrame) / 1000f, 0, .034f);
         lastFrame = now;
         float range = Clamp(pitch * 10, 23, 72);
@@ -91,9 +110,22 @@ sealed class ParticleFlag
         using var brush = new SolidBrush(Color.White);
         foreach (ref var dot in dots.AsSpan())
         {
+            if (dot.Color.A == 0 && dot.Previous.A == 0) continue;
             float t = Clamp((now - dot.Delay) / 460f, 0, 1);
             if (t < 1) Moving = true;
-            if (t == 0) continue;
+            if (collapsing)
+            {
+                var center = new Vector2(area.Width, area.Height) * .5f;
+                var delta = dot.Home - center;
+                float depth = Clamp((now - delta.Length() / (pitch * 42) * 200) / 480f, 0, 1);
+                float scale = 1 - depth * depth * (3 - 2 * depth);
+                float r = pitch * .405f * scale;
+                var pos = center + (delta + dot.Offset) * (.28f + scale * .72f);
+                brush.Color = dot.Color;
+                if (r > .05f) g.FillEllipse(brush, pos.X - r, pos.Y - r, 2 * r, 2 * r);
+                continue;
+            }
+            if (t == 0 && dot.Previous.IsEmpty) continue;
             Vector2 force = default;
             if (pointer is { } p)
             {
@@ -120,7 +152,14 @@ sealed class ParticleFlag
             float wave = t == 1 ? 0 : MathF.Sin(t * MathF.PI);
             float radius = pitch * .405f * (1 - MathF.Pow(1 - t, 3) + .4f * wave);
             var position = dot.Home + dot.Offset;
-            brush.Color = dot.Color;
+            if (!dot.Previous.IsEmpty && t < 1)
+            {
+                radius = pitch * .405f * (1 - wave * .42f);
+                int Blend(int a, int b) => (int)(a + (b - a) * t);
+                var a = dot.Previous; var b = dot.Color;
+                brush.Color = Color.FromArgb(Blend(a.A, b.A), Blend(a.R, b.R), Blend(a.G, b.G), Blend(a.B, b.B));
+            }
+            else brush.Color = dot.Color;
             g.FillEllipse(brush, position.X - radius, position.Y - radius - wave * pitch * 2, radius * 2, radius * 2);
         }
     }

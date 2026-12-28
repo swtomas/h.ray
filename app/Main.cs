@@ -17,16 +17,19 @@ partial class MainWindow : Form
     public static string Duration(TimeSpan t) => (t.TotalHours >= 1 ? $"{(int)t.TotalHours:00}:" : "") + $"{t.Minutes:00}:{t.Seconds:00}";
     void UpdatePower()
     {
-        if (uptime.IsRunning) status.Text = Duration(uptime.Elapsed);
+        if (uptime.IsRunning) home.SetStatus(Duration(uptime.Elapsed));
         string label = uptime.IsRunning ? "Подключено" : wanted ? "Подключение..." : "Подключиться";
         home.SetPower(label);
         var icon = uptime.IsRunning ? connected : normal;
         if (Icon != icon) Icon = tray.Icon = icon;
     }
     readonly Panel stage = new() { Dock = DockStyle.Fill };
-    readonly List<SoftButton> nav = new();
+    readonly Panel left = new();
+    readonly SoftButton settings = new() { Text = "Настройки", BackColor = Theme.Surface };
+    readonly ScrollPage subscriptions = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false };
+    readonly HashSet<string> expanded = new();
+    Action redrawFeeds;
     ScrollPage page;
-    readonly Label status = new() { ForeColor = Color.FromArgb(172, 172, 172), TextAlign = ContentAlignment.MiddleCenter, AutoEllipsis = true };
     readonly ToolTip tips = new();
     NotifyIcon tray;
     bool wanted, busy, quit;
@@ -66,18 +69,22 @@ partial class MainWindow : Form
         b.Click += (_, _) => click(); return b;
     }
     static Label Txt(string text, int h = 32) => new() { Text = text, Width = 400, Height = h, ForeColor = Color.Silver, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
-    void Highlight(int index)
-    {
-        for (int i = 0; i < nav.Count; i++)
-        {
-            nav[i].Active = i == index; nav[i].ForeColor = i == index ? Color.White : Color.Silver;
-            nav[i].BackColor = Color.FromArgb(43, 43, 43); nav[i].Invalidate();
-        }
-    }
     void Home()
     {
-        home.Slide(false, true);
-        page?.Dispose(); page = null; home.Visible = true; Highlight(1); RefreshUI();
+        page?.Dispose(); page = null;
+        left.Visible = home.Visible = true;
+        settings.Text = "Настройки";
+        LayoutStage(); RefreshUI();
+    }
+    void LayoutStage()
+    {
+        int half = stage.Width / 2;
+        left.Bounds = new(12, 0, half - 12, stage.Height);
+        home.Bounds = new(half, 0, stage.Width - half, stage.Height);
+        subscriptions.Width = left.Width;
+        foreach (Control child in subscriptions.Controls) child.Width = Math.Max(1, left.Width - 10);
+        if (subscriptions.Controls.Count > 0) subscriptions.Fit();
+        FitPage();
     }
     public MainWindow(State demo = null)
     {
@@ -87,38 +94,34 @@ partial class MainWindow : Form
         Disposed += (_, _) => { normal.Dispose(); connected.Dispose(); };
         if (demo == null) Diagnostics.Set(s.Logging);
         Text = "h.ray"; Font = Typography.Create(10); BackColor = Bg; ForeColor = Color.White; StartPosition = FormStartPosition.CenterScreen;
-        Size = new(1024, 760); MinimumSize = new(300, 460); AutoScaleMode = AutoScaleMode.Dpi;
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 10), ColumnCount = 1, RowCount = 3 };
+        Size = new(1024, 760); MinimumSize = new(680, 540); AutoScaleMode = AutoScaleMode.Dpi;
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(0, 8, 0, 10), ColumnCount = 1, RowCount = 2 };
         Controls.Add(layout);
-        foreach (var n in new[] { 46, 0, 56 }) layout.RowStyles.Add(new(n == 0 ? SizeType.Percent : SizeType.Absolute, n == 0 ? 100 : n));
+        foreach (var n in new[] { 46, 0 }) layout.RowStyles.Add(new(n == 0 ? SizeType.Percent : SizeType.Absolute, n == 0 ? 100 : n));
         var top = new Panel { Dock = DockStyle.Fill, Margin = new Padding(15, 3, 15, 3) }; layout.Controls.Add(top);
         var logo = Txt("h.ray", 42); logo.Font = Typography.Create(20, true); logo.ForeColor = Color.White;
         var version = Txt(Updates.Current.Replace("-beta.", " Beta ")); version.ForeColor = Color.FromArgb(172, 172, 172);
-        top.Controls.AddRange([logo, version, status]);
-        status.TextAlign = ContentAlignment.MiddleRight;
+        top.Controls.AddRange([logo, version, settings]);
+        settings.Click += (_, _) => { if (page == null) Settings(); else Home(); };
         void LayoutHeader()
         {
             logo.Bounds = new(0, 0, logo.PreferredWidth, top.Height);
             version.Bounds = new(logo.Right, LogicalToDeviceUnits(4), version.PreferredWidth, top.Height);
-            status.Bounds = new(version.Right, 0, Math.Max(1, top.Width - version.Right), top.Height);
+            int w = LogicalToDeviceUnits(128);
+            settings.Bounds = new(top.Width - w, 0, w, top.Height);
         }
         top.Resize += (_, _) => LayoutHeader(); LayoutHeader();
         stage.Margin = Padding.Empty;
-        layout.Controls.Add(stage); stage.Controls.Add(home);
-        stage.Resize += (_, _) => FitPage();
+        layout.Controls.Add(stage); stage.Controls.AddRange([left, home]);
+        left.Controls.Add(subscriptions);
+        stage.Resize += (_, _) => LayoutStage();
         home.Toggle += Toggle; home.OpenFeed += Feeds; home.SelectServer += SelectServer;
         home.Measure += () => _ = Measure(); home.Opened += () => _ = MeasureAfterOpen();
         clockTick.Tick += (_, _) => UpdatePower(); clockTick.Start();
         if (!preview) StartSampling();
         Disposed += (_, _) => clockTick.Dispose();
-        var bottom = new Bubble { Size = new(174, 46) };
-        nav.AddRange([Btn("", Feeds), Btn("", Home), Btn("", Settings)]);
-        string[] names = ["Подписки", "Главная", "Настройки"];
-        for (int i = 0; i < 3; i++)
-        {
-            var b = nav[i]; b.Navigation = i; b.Bounds = new(5 + i * 55, 5, 54, 36); b.AccessibleName = names[i]; tips.SetToolTip(b, names[i]); bottom.Controls.Add(b);
-        }
-        layout.Controls.Add(bottom); Highlight(1);
+        if (s.Current() is { } current) expanded.Add(current.Url);
+        BuildSubscriptions();
         var menu = new ContextMenuStrip { ShowImageMargin = false, BackColor = Color.FromArgb(49, 49, 49), ForeColor = Color.White, Font = Font, Renderer = new TrayRenderer(), Padding = new Padding(4) };
         menu.Items.Add("Показать окно", null, (_, _) => Restore());
         var toggleItem = menu.Items.Add("Подключить", null, (_, _) => { if (!wanted && s.Selected() == null) Restore(); Toggle(); });
@@ -154,7 +157,7 @@ partial class MainWindow : Form
                 }
                 if (!wanted && DateTime.UtcNow - located > TimeSpan.FromMinutes(5)) Locate();
                 var expired = s.Feeds.FirstOrDefault(x => DateTime.UtcNow > x.Updated.AddHours(x.Hours));
-                if (expired != null && !busy && page == null && !home.Expanded) { expired.Updated = DateTime.UtcNow; await Import(expired.Url, true); }
+                if (expired != null && !busy && page == null && subscriptions.Enabled && !home.Expanded) { expired.Updated = DateTime.UtcNow; await Import(expired.Url, true); }
             }
             finally { watch.Start(); }
         }; Disposed += (_, _) => watch.Dispose(); if (!preview) watch.Start();
@@ -193,7 +196,7 @@ partial class MainWindow : Form
         catch (Exception e) { Diagnostics.Write("Save pings" + Diagnostics.Error(e)); }
     }
     void Restore() { Show(); WindowState = FormWindowState.Normal; Activate(); }
-    void RefreshUI() { home.Invalidate(); if (mode != null && !mode.IsDisposed) mode.Selected = s.Mode; }
+    void RefreshUI() { home.Invalidate(); subscriptions.Invalidate(true); if (mode != null && !mode.IsDisposed) mode.Selected = s.Mode; }
     void Toggle()
     {
         if (home.Expanded) home.Slide(false);
@@ -234,14 +237,14 @@ partial class MainWindow : Form
     void Disconnect()
     {
         pendingRestart = false; wanted = false; revision++;
-        ResetConnection();
+        ResetConnection(); home.SetExit(null);
         directMeter = new(); link.Close(); Locate();
     }
     void ResetConnection()
     {
         uptime.Reset(); UpdatePower();
-        home.SetExit(null); home.SetRates(null, null);
-        status.Text = ""; tips.SetToolTip(status, null);
+        home.PendingExit(); home.SetRates(null, null);
+        home.SetStatus(""); tips.SetToolTip(home, null);
     }
     async Task Connect(bool reconnect = false)
     {
@@ -265,8 +268,9 @@ partial class MainWindow : Form
             Diagnostics.Write("Connection failed" + Diagnostics.Error(e));
             link.Close(s.Kill && link.CanKeep); uptime.Reset(); UpdatePower(); retry = DateTime.UtcNow.AddSeconds(10);
             if (e is ServiceUnavailable) { wanted = false; pendingRestart = false; UpdatePower(); }
-            status.Text = e is System.TimeoutException ? "Тайм-аут подключения" : e.Message;
-            tips.SetToolTip(status, status.Text);
+            home.SetExit(null);
+            tips.SetToolTip(home, e.Message);
+            home.SetStatus(e is System.TimeoutException ? "Тайм-аут подключения" : e.Message);
         }
         finally { busy = false; if (pendingRestart && wanted && !IsDisposed) { pendingRestart = false; _ = Connect(); } }
     }
@@ -302,8 +306,8 @@ partial class MainWindow : Form
     }
     void Sheet(string title, Action<FlowLayoutPanel> fill)
     {
-        home.Slide(false, true); page?.Dispose(); home.Visible = false;
-        Highlight(title == "Настройки" ? 2 : title == "Подписки" ? 0 : 1);
+        home.Slide(false, true); page?.Dispose(); left.Visible = home.Visible = false;
+        settings.Text = "Назад";
         var p = page = new ScrollPage { Anchor = AnchorStyles.Top | AnchorStyles.Left, FlowDirection = FlowDirection.TopDown, WrapContents = false, Width = 428, Height = stage.Height, Left = (stage.Width - 428) / 2 };
         stage.Controls.Add(p);
         var h = Txt(title, 45); h.ForeColor = Color.White; h.Font = Typography.Create(16, true); p.Controls.Add(h);
@@ -315,7 +319,7 @@ partial class MainWindow : Form
         {
             var f = await Feed.Load(url, s.HW);
             int i = s.Feeds.FindIndex(x => x.Url == f.Url);
-            if (i < 0) { s.Feeds.Add(f); if (s.Feeds.Count == 1) { s.F = s.S = 0; } }
+            if (i < 0) { s.Feeds.Add(f); if (s.Feeds.Count == 1) { s.F = s.S = 0; expanded.Add(f.Url); } }
             else
             {
                 var previous = s.Feeds[i];
@@ -331,7 +335,7 @@ partial class MainWindow : Form
                     if (s.S < 0) { Disconnect(); tray.ShowBalloonTip(5000, "h.ray", "Выбранный сервер исчез из подписки", ToolTipIcon.Warning); }
                 }
             }
-            s.Save(); RefreshUI(); if (i == s.F && wanted) await Connect(); else if (!silent && s.Current() == f) _ = PingSelected();
+            s.Save(); redrawFeeds(); RefreshUI(); if (i == s.F && wanted) await Connect(); else if (!silent && s.Current() == f) _ = PingSelected();
             return true;
         }
         catch (Exception e)
@@ -342,56 +346,69 @@ partial class MainWindow : Form
     }
     void Feeds()
     {
-        Sheet("Подписки", p =>
+        Home();
+        subscriptions.MoveBy(-subscriptions.Height);
+        subscriptions.Controls.OfType<InputField>().First().Editor.Focus();
+    }
+    void BuildSubscriptions()
+    {
+        var p = subscriptions;
+        var heading = Txt("Подписки", 40);
+        heading.Font = Typography.Create(16, true); heading.ForeColor = Color.White;
+        p.Controls.Add(heading);
+        InputField field = null;
+        async void Submit(string url, bool clear)
         {
-            InputField field = null;
-            async void Submit(string url, bool clear)
+            if (!p.Enabled) return;
+            p.Enabled = false;
+            bool success = await Import(url);
+            if (p.IsDisposed) return;
+            p.Enabled = true;
+            if (success && clear) field.Editor.Clear();
+            if (!success && clear) field.Editor.Focus();
+        }
+        field = new InputField("", "Ссылка на подписку", () => Submit(field.Editor.Text, true));
+        field.Editor.AccessibleName = "Ссылка на подписку";
+        p.Controls.Add(field);
+        void Draw()
+        {
+            while (p.Controls.Count > 2) p.Controls[2].Dispose();
+            foreach (var item in s.Feeds)
             {
-                if (!p.Enabled) return;
-                p.Enabled = false;
-                bool success = await Import(url);
-                if (p.IsDisposed) return;
-                p.Enabled = true;
-                if (success)
+                var card = new FeedCard(item, s, home, expanded.Contains(item.Url), open =>
                 {
-                    if (clear) field.Editor.Clear();
-                    Draw();
-                }
-                else if (clear) field.Editor.Focus();
-            }
-            field = new InputField("", "Ссылка на подписку", () => Submit(field.Editor.Text, true));
-            field.Editor.AccessibleName = "Ссылка на подписку";
-            p.Controls.Add(field);
-            void Draw()
-            {
-                while (p.Controls.Count > 2) p.Controls[2].Dispose();
-                foreach (var item in s.Feeds)
+                    if (open) expanded.Add(item.Url); else expanded.Remove(item.Url);
+                    LayoutStage();
+                    if (open && s.PingOnOpen && !preview) _ = Measure(item);
+                }, server =>
                 {
-                    var card = new FeedCard(item, s.Current() == item, () =>
+                    int i = s.Feeds.IndexOf(item);
+                    if (busy || i < 0) return;
+                    var old = s.Selected();
+                    if (s.F != i) s.ChooseFeed(i);
+                    if (server != null) s.S = item.Servers.IndexOf(server);
+                    if (!preview) s.Save();
+                    RefreshUI(); home.Slide(false, true);
+                    if (wanted && old != s.Selected())
                     {
-                        int i = s.Feeds.IndexOf(item);
-                        if (busy || i < 0) return;
-                        if (s.F != i)
-                        {
-                            s.ChooseFeed(i); s.Save();
-                            if (wanted) { if (s.Selected() == null) Disconnect(); else _ = Connect(); }
-                        }
-                        Home();
-                    }, () => Submit(item.Url, false), () =>
-                    {
-                        int i = s.Feeds.IndexOf(item);
-                        if (i < 0 || busy) return;
-                        if (MessageBox.Show("Удалить подписку?", "h.ray", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-                        bool active = s.F == i; if (active) Disconnect(); else if (s.F > i) s.F--;
-                        s.Feeds.Remove(item); if (active) { s.F = 0; s.S = s.Current()?.LastServer ?? 0; }
-                        s.Save(); Draw();
-                    });
-                    p.Controls.Add(card);
-                }
-                FitPage();
+                        if (s.Selected() == null) Disconnect(); else _ = Connect();
+                    }
+                    else if (!preview && !wanted && s.Selected()?.Ping == "") _ = PingSelected();
+                }, () => Submit(item.Url, false), () =>
+                {
+                    int i = s.Feeds.IndexOf(item);
+                    if (i < 0 || busy) return;
+                    if (MessageBox.Show("Удалить подписку?", "h.ray", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                    bool active = s.F == i; if (active) Disconnect(); else if (s.F > i) s.F--;
+                    expanded.Remove(item.Url); s.Feeds.Remove(item); if (active) { s.F = 0; s.S = s.Current()?.LastServer ?? 0; }
+                    s.Save(); Draw();
+                });
+                p.Controls.Add(card);
             }
-            Draw();
-        });
+            LayoutStage(); RefreshUI();
+        }
+        redrawFeeds = Draw;
+        Draw();
     }
     void SelectServer(Server x)
     {
@@ -408,16 +425,17 @@ partial class MainWindow : Form
         await Task.Delay(300);
         if (!IsDisposed && home.Expanded && s.PingOnOpen && s.Current() != null) await Measure();
     }
-    async Task Measure()
+    async Task Measure(Feed opened = null)
     {
-        if (measuring || preview || s.Current() is not { } feed) return;
+        var feed = opened ?? s.Current();
+        if (measuring || preview || feed == null) return;
         measuring = true; home.Measuring(true);
         try
         {
             var queue = new Queue<Server>(feed.Servers);
             async Task Worker()
             {
-                while (!IsDisposed && home.Expanded && feed == s.Current() && queue.TryDequeue(out var item))
+                while (!IsDisposed && (opened == null ? home.Expanded && feed == s.Current() : expanded.Contains(feed.Url) && s.Feeds.Contains(feed)) && queue.TryDequeue(out var item))
                 {
                     await MeasureServer(item);
                 }

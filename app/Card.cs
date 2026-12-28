@@ -41,7 +41,7 @@ sealed partial class HomeCanvas : Control
         this.state = state;
         frames.Tick += (_, _) => Invalidate(FlagBounds);
         VisibleChanged += (_, _) => { if (!Visible) { frames.Stop(); pointer = null; } };
-        Dock = DockStyle.Fill; TabStop = true; AccessibleName = "Подключение и серверы";
+        TabStop = true; AccessibleName = "Подключение и серверы";
         motion.Tick += (_, _) =>
         {
             double t = Min(1, elapsed.Elapsed.TotalMilliseconds / 280);
@@ -136,7 +136,7 @@ sealed partial class HomeCanvas : Control
         Invalidate(Area);
     }
     protected override void OnMouseLeave(EventArgs e) { Aim(null); hover = -10; Cursor = Cursors.Default; Invalidate(Area); base.OnMouseLeave(e); }
-    void DrawRow(Graphics g, Server item, int y, int w, bool list)
+    internal void DrawRow(Graphics g, Server item, int y, int w, bool list)
     {
         string name = item?.Name ?? "Выбрать сервер";
         if (!labels.TryGetValue(name, out var label))

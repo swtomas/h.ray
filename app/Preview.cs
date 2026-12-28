@@ -26,6 +26,14 @@ partial class MainWindow
         f.home.SetDirect(new("192.0.2.33", "DE"));
         f.home.SetRates(new(281000, 37000), null);
         f.ShowInTaskbar = false; f.Opacity = 0; f.Show(); Pump(1400); Save("small");
+        var card = f.subscriptions.Controls.OfType<FeedCard>().Single();
+        var arrow = card.Controls.OfType<SoftButton>().Single(b => b.Glyph == "collapse");
+        int expandedHeight = card.Height;
+        arrow.PerformClick();
+        if (card.Height >= expandedHeight || state.S != 0) throw new Exception("Collapse subscription");
+        Save("collapsed");
+        arrow.PerformClick();
+        if (card.Height != expandedHeight || f.left.Width + 12 != f.stage.Width / 2) throw new Exception("Subscription layout");
         var trayMenu = f.tray.ContextMenuStrip;
         trayMenu.Opacity = 0;
         trayMenu.Show(f, 0, 0);
@@ -42,7 +50,7 @@ partial class MainWindow
         for (int n = 0; n < 8; n++) f.home.Wheel(new HandledMouseEventArgs(MouseButtons.None, 0, 20, 20, -120));
         if (!f.home.AtBottom) throw new Exception("Wheel scrolling failed");
         Save("scrolled");
-        f.Settings(); Save("settings");
+        f.settings.PerformClick(); Save("settings");
         var original = f.Size;
         f.Size = new(300, 500); f.page.MoveBy(2000); Save("settings-bottom");
         if (f.page.Top >= 0 || f.page.Bottom != f.stage.Height) throw new Exception("Settings scroll failed");
@@ -151,6 +159,8 @@ partial class MainWindow
         f.page.MoveBy(routes.Top - 8); Save("routing-saved");
         f.SetMode(1);
         if (Diagnostics.Classify("Failed to open Wintun secret.example").Contains("secret")) throw new Exception("Log filter");
+        f.settings.PerformClick();
+        if (f.page != null || !f.home.Visible) throw new Exception("Back from settings");
         f.Feeds(); Save("feeds"); f.Size = new(300, 500); Save("feeds-narrow"); f.Size = original;
         state.Feeds[0].Servers[0] = new Server("🇷🇺 Россия", "YouTube без рекламы", new J()) { Ping = "75 мс" };
         f.Home(); f.uptime.Start(); f.UpdatePower(); f.home.SetExit(new("203.0.113.24", "RU"));
@@ -170,6 +180,8 @@ partial class MainWindow
             timing.Sort(); Console.WriteLine($"Render ms p50={timing[62]:F2} p95={timing[118]:F2} max={timing[^1]:F2}");
         }
         f.UpdatePower(); if (f.tray.Icon != f.connected || f.Icon != f.connected) throw new Exception("Badge"); Save("connected");
+        f.home.PendingExit(); Pump(100); Save("pending");
+        f.home.SetExit(new("203.0.113.25", "RU")); Pump(100); Save("same");
         f.home.Aim(new Point(f.home.Width / 2, f.home.Height / 6));
         Pump(420); Save("repel");
         f.home.Aim(null); Pump(1100); Save("return");
@@ -180,6 +192,7 @@ partial class MainWindow
         f.Size = new(300, 460); Save("minimum");
         f.Size = new(1063, 582); Save("wide");
         f.home.SetExit(null); f.uptime.Reset(); f.UpdatePower();
+        f.home.SetStatus(""); Pump(320); Save("collapse"); Pump(520); Save("disconnected");
         if (f.tray.Icon != f.normal || f.Icon != f.normal) throw new Exception("Badge reset");
         f.tray.Dispose();
     }

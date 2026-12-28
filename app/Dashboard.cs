@@ -6,13 +6,20 @@ sealed partial class HomeCanvas
     readonly ParticleFlag flag = new();
     readonly System.Windows.Forms.Timer frames = new() { Interval = 15 };
     Point? pointer;
+    string country, status = "";
+    public void SetStatus(string value)
+    {
+        if (value == status) return;
+        status = value;
+        Invalidate(PanelBounds);
+    }
     PublicAddress direct, exit;
     Bitmap directFlag, exitFlag;
     Traffic? directRate, vpnRate;
 
     // Keep the dashboard anchored while the server list slides over it.
     int PanelBottom => Height - Closed - 15;
-    Rectangle FlagBounds => new(0, 0, Width, Max(0, Min((int)(Height * .37), PanelBottom - 126)));
+    Rectangle FlagBounds => new(0, 0, Width, Max(0, Min((int)(Height * .37), PanelBottom - 172)));
     Rectangle PanelBounds
     {
         get
@@ -28,12 +35,19 @@ sealed partial class HomeCanvas
         pointer = point;
         Invalidate(FlagBounds);
     }
+    public void PendingExit()
+    {
+        exit = null;
+        exitFlag?.Dispose();
+        exitFlag = null;
+        Invalidate(PanelBounds);
+    }
     public void SetExit(PublicAddress address)
     {
-        if (address != null && exit == null) flag.Restart();
+        PendingExit();
         exit = address;
-        exitFlag?.Dispose();
-        exitFlag = Flags.Load(exit?.Code);
+        exitFlag = Flags.Load(address?.Code);
+        country = exitFlag == null ? null : address.Code;
         Invalidate();
     }
     public void SetDirect(PublicAddress address)
@@ -64,8 +78,7 @@ sealed partial class HomeCanvas
         var zone = FlagBounds;
         if (zone.Height > 0 && clip.IntersectsWith(zone))
         {
-            string code = exit?.Code ?? Flags.Split(state.Selected()?.Name ?? "").Code ?? direct?.Code;
-            flag.Prepare(zone.Size, code);
+            flag.Prepare(zone.Size, country);
             flag.Draw(g, pointer);
             frames.Enabled = Visible && flag.Moving;
         }
@@ -75,8 +88,9 @@ sealed partial class HomeCanvas
         using var fill = new SolidBrush(Theme.Surface);
         g.FillRoundedRectangle(fill, new Rectangle(box.Left, box.Top, box.Width - 1, box.Height - 1), new Size(26, 26));
         int left = box.Left + 16, right = box.Right - 16, width = right - left;
-        int ipRow = Max(28, (int)(box.Height * .21));
-        int rateRow = (box.Height - 2 * ipRow) / 2;
+        int footer = Clamp(box.Height / 6, 32, 46);
+        int ipRow = Max(28, (int)((box.Height - footer) * .21));
+        int rateRow = (box.Height - footer - 2 * ipRow) / 2;
         bool compact = box.Height < 205 || width < 255;
         const TextFormatFlags line = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine |
             TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
@@ -125,12 +139,15 @@ sealed partial class HomeCanvas
         }
 
         int y = box.Top;
-        Address(y, "IP подключения", exit, exitFlag);
+        Address(y, "IP через VPN", exit, exitFlag);
         Divider(y += ipRow);
         Address(y, "Реальный IP", direct, directFlag);
         Divider(y += ipRow);
+        Rates(y, "Скорость через VPN", vpnRate);
+        Divider(y += rateRow);
         Rates(y, "Скорость напрямую", directRate);
         Divider(y += rateRow);
-        Rates(y, "Скорость через VPN", vpnRate);
+        TextRenderer.DrawText(g, status == "" ? "00:00" : status, status.Length > 10 ? small : title,
+            new Rectangle(left, y, width, footer), status == "" ? Color.Silver : Color.White, line | TextFormatFlags.HorizontalCenter);
     }
 }

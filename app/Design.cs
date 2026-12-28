@@ -8,43 +8,6 @@ static class Theme
 class SoftButton : Button
 {
     public string Glyph = "";
-    public bool Active;
-    public int Navigation = -1;
-    void DrawNavigation(Graphics g, Color color)
-    {
-        var state = g.Save();
-        g.TranslateTransform(Width / 2f, Height / 2f);
-        using var pen = new Pen(color, 1.65f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
-        using var path = new GraphicsPath(FillMode.Alternate);
-        if (Navigation == 0)
-        {
-            pen.Width = Active ? 3 : 2;
-            for (int y = -6; y <= 6; y += 6) g.DrawLine(pen, -9, y, 9, y);
-        }
-        else
-        {
-            PointF[] vertices = Navigation == 1
-             ? [new(-11, 0), new(0, -11), new(11, 0), new(8, 0), new(8, 9), new(2.5f, 9), new(2.5f, 3), new(-2.5f, 3), new(-2.5f, 9), new(-8, 9), new(-8, 0)]
-             : [new(-5.4f, -9), new(5.4f, -9), new(10.7f, 0), new(5.4f, 9), new(-5.4f, 9), new(-10.7f, 0)];
-            for (int i = 0; i < vertices.Length; i++)
-            {
-                var v = vertices[i];
-                PointF Toward(int offset)
-                {
-                    var next = vertices[(i + offset + vertices.Length) % vertices.Length];
-                    float dx = next.X - v.X, dy = next.Y - v.Y;
-                    float t = Math.Min(.45f, (Navigation == 1 ? 1.8f : 2.4f) / MathF.Sqrt(dx * dx + dy * dy));
-                    return new(v.X + t * dx, v.Y + t * dy);
-                }
-                path.AddBezier(Toward(-1), v, v, Toward(1));
-            }
-            path.CloseFigure();
-            if (Navigation == 2) path.AddEllipse(-3.7f, -3.7f, 7.4f, 7.4f);
-            if (Active) { g.FillPath(Brushes.White, path); pen.Width = .8f; }
-            g.DrawPath(pen, path);
-        }
-        g.Restore(state);
-    }
     bool over;
     public SoftButton()
     {
@@ -82,13 +45,18 @@ class SoftButton : Button
         using var brush = new SolidBrush(bg); g.FillPath(brush, path);
         Color fg = Enabled ? ForeColor : Color.Gray;
         const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis;
-        if (Navigation >= 0) DrawNavigation(g, fg);
-        else if (Glyph != "")
+        if (Glyph != "")
         {
             using var pen = new Pen(fg, 1.75f) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round };
             g.TranslateTransform(Width / 2f, Height / 2f);
             switch (Glyph)
             {
+                case "expand":
+                case "collapse":
+                    int sign = Glyph == "expand" ? 1 : -1;
+                    using (var triangle = new SolidBrush(fg))
+                        g.FillPolygon(triangle, new Point[] { new(-6, -3 * sign), new(6, -3 * sign), new(0, 4 * sign) });
+                    break;
                 case "plus":
                     g.DrawLine(pen, -8, 0, 8, 0); g.DrawLine(pen, 0, -8, 0, 8); break;
                 case "edit":
@@ -124,27 +92,45 @@ class SoftButton : Button
 class FeedCard : Panel
 {
     readonly Feed item;
-    readonly bool active;
+    readonly State state;
+    readonly HomeCanvas home;
+    const int Row = 56;
+    int header, hover = -1;
+    bool open;
+    readonly Action<Server> select;
     readonly string note;
     readonly Font title = Typography.Create(13, true), small = Typography.Create(9);
     RichLabel description, heading;
-    public FeedCard(Feed feed, bool selected, Action select, Action refresh, Action remove)
+    public FeedCard(Feed feed, State state, HomeCanvas home, bool open, Action<bool> toggle, Action<Server> select, Action refresh, Action remove)
     {
-        DoubleBuffered = true; item = feed; active = selected; Cursor = Cursors.Hand; Width = 400; Margin = new(3, 8, 3, 6);
+        DoubleBuffered = true; item = feed; this.state = state; this.home = home; this.open = open; this.select = select; Cursor = Cursors.Hand; Width = 400; Margin = new(3, 8, 3, 6);
         BackColor = Color.FromArgb(36, 36, 36);
         note = string.IsNullOrWhiteSpace(item.Note) ? "Нет описания" : item.Note.Trim();
         Font = Typography.Create(10);
         void Fit()
         {
             description = new RichLabel(note, Font, Math.Max(60, Width - 40), true);
-            heading = new RichLabel(item.Title, title, Width - 110);
-            Height = description.Height + 176;
+            heading = new RichLabel(item.Title, title, Width - 142);
+            header = description.Height + 176;
+            Height = header + (this.open ? item.Servers.Count * Row + 10 : 0);
         }
         int previousWidth = Width;
         SizeChanged += (_, _) => { if (Width != previousWidth) { previousWidth = Width; Fit(); } };
         Fit();
         Disposed += (_, _) => { title.Dispose(); small.Dispose(); };
-        Click += (_, _) => select();
+        var arrow = new SoftButton { BackColor = BackColor, ForeColor = Color.White, Bounds = new(12, 14, 32, 32) };
+        void UpdateArrow()
+        {
+            arrow.Glyph = this.open ? "collapse" : "expand";
+            arrow.AccessibleName = this.open ? "Свернуть серверы" : "Раскрыть серверы";
+            arrow.Invalidate();
+        }
+        arrow.Click += (_, _) =>
+        {
+            this.open = !this.open; hover = -1;
+            UpdateArrow(); Fit(); toggle(this.open); Invalidate();
+        };
+        Controls.Add(arrow); UpdateArrow();
         void Tool(string glyph, string label, int right, Action click)
         {
             var b = new SoftButton { Glyph = glyph, AccessibleName = label, BackColor = BackColor, ForeColor = Color.Silver, Bounds = new(Width - right, 14, 32, 32), Anchor = AnchorStyles.Top | AnchorStyles.Right };
@@ -154,25 +140,53 @@ class FeedCard : Panel
         Tool("refresh", "Обновить", 84, refresh); Tool("delete", "Удалить", 48, remove);
         AccessibleName = item.Title; TabStop = true;
     }
-    protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode is Keys.Space or Keys.Enter) OnClick(EventArgs.Empty); base.OnKeyDown(e); }
+    int Hit(int y) => open && y >= header && y < header + Row * item.Servers.Count ? (y - header) / Row : -1;
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        int index = Hit(e.Y);
+        if (index != hover) { hover = index; Invalidate(); }
+        base.OnMouseMove(e);
+    }
+    protected override void OnMouseLeave(EventArgs e) { hover = -1; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left) select(item.Servers.ElementAtOrDefault(Hit(e.Y)));
+        base.OnMouseClick(e);
+    }
+    protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode is Keys.Space or Keys.Enter) select(null); base.OnKeyDown(e); }
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.Clear(Parent.BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = new GraphicsPath(); path.AddRoundedRectangle(new Rectangle(1, 1, Width - 3, Height - 3), new Size(36, 36));
+        bool active = state.Current() == item;
         using var pen = new Pen(active ? Color.WhiteSmoke : Focused ? Color.Gray : Color.FromArgb(51, 51, 51), active ? 2.5f : 1f);
         using var bg = new SolidBrush(BackColor); g.FillPath(bg, path); g.DrawPath(pen, path);
         var muted = Color.FromArgb(174, 174, 174); var data = item.Details();
         const TextFormatFlags line = TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
         void Print(string t, Font font, int top, int width, Color color, bool right = false) => TextRenderer.DrawText(g, t, font, new Rectangle(18, top, width, 24), color, line | (right ? TextFormatFlags.Right : 0));
-        heading.Draw(g, new Rectangle(20, 16, Width - 110, 26), Color.White);
+        heading.Draw(g, new Rectangle(48, 16, Width - 142, 26), Color.White);
         Print(data.Expiry, small, 41, Width - 36, muted);
         description.Draw(g, new Rectangle(20, 74, Width - 40, description.Height), Color.Gainsboro);
-        int y = Height - 88;
+        int y = header - 88;
         Print("Трафик", small, y, 62, muted); Print(data.Traffic, small, y, Width - 36, Color.White, true);
         g.FillRectangle(Brushes.DimGray, 20, y + 30, Width - 40, 3);
         if (data.Fraction > 0) g.FillRectangle(Brushes.White, 20, y + 30, (float)((Width - 40) * data.Fraction), 3);
         Print($"Автообновление: {item.Hours} ч", small, y + 45, 230, muted);
         Print((Width < 320 ? "× " : "Серверов: ") + item.Servers.Count, small, y + 45, Width - 36, Color.Silver, true);
+        if (!open) return;
+        g.DrawLine(Pens.DimGray, 20, header - 4, Width - 20, header - 4);
+        for (int i = Math.Max(0, (e.ClipRectangle.Top - header) / Row); i < item.Servers.Count; i++)
+        {
+            int top = header + i * Row;
+            if (top >= e.ClipRectangle.Bottom) break;
+            bool selected = active && i == state.S;
+            if (selected || hover == i)
+            {
+                using var highlight = new SolidBrush(selected ? Color.FromArgb(65, 65, 65) : Theme.Surface);
+                g.FillRoundedRectangle(highlight, new Rectangle(8, top + 1, Width - 16, Row - 2), new Size(14, 14));
+            }
+            home.DrawRow(g, item.Servers[i], top, Width, true);
+        }
     }
 }
 class Switch : CheckBox
@@ -187,19 +201,6 @@ class Switch : CheckBox
         g.FillPath(Checked ? Brushes.White : Brushes.DimGray, p);
         g.FillEllipse(Checked ? Brushes.Black : Brushes.White, Width - (Checked ? 19 : 37), y + 3, 14, 14);
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, ClientRectangle);
-    }
-}
-sealed class Bubble : Panel
-{
-    public Bubble() { DoubleBuffered = true; BackColor = Color.FromArgb(43, 43, 43); Anchor = AnchorStyles.None; Margin = Padding.Empty; }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        var g = e.Graphics; g.Clear(Parent.BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = new GraphicsPath();
-        path.AddRoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), new Size(26, 26));
-        using var brush = new SolidBrush(BackColor);
-        using var outline = new Pen(Color.FromArgb(60, 60, 60));
-        g.FillPath(brush, path); g.DrawPath(outline, path);
     }
 }
 sealed class TrayRenderer : ToolStripProfessionalRenderer

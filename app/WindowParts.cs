@@ -60,6 +60,7 @@ sealed class ScrollPage : FlowLayoutPanel, IMessageFilter
         void Reveal(object sender, EventArgs args)
         {
             var c = (Control)sender;
+            if (c is FeedCard && c.Height > Parent.Height) return;
             int y = Parent.PointToClient(c.PointToScreen(Point.Empty)).Y;
             MoveBy(y < 0 ? y : Math.Max(0, y + c.Height - Parent.Height));
         }
