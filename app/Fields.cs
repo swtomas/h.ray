@@ -3,6 +3,9 @@ using System.Drawing.Drawing2D;
 sealed class InputField : Panel
 {
     public readonly TextBox Editor;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
+    const int EM_GETLINECOUNT = 0xBA, EM_GETFIRSTVISIBLELINE = 0xCE, EM_LINESCROLL = 0xB6;
     readonly bool multiline;
     readonly SoftButton add;
     public InputField(string value, string placeholder, Action submit = null)
@@ -19,7 +22,7 @@ sealed class InputField : Panel
             PlaceholderText = placeholder,
             Multiline = multiline,
             WordWrap = multiline,
-            MaxLength = multiline ? 2048 : 32767
+            MaxLength = multiline ? 16384 : 32767
         };
         Controls.Add(Editor);
         Editor.Enter += (_, _) => Invalidate();
@@ -40,10 +43,21 @@ sealed class InputField : Panel
     void Arrange()
     {
         Editor.Width = Math.Max(30, Width - (add == null ? 32 : 76));
-        int lines = multiline && Editor.IsHandleCreated ? Editor.GetLineFromCharIndex(Editor.TextLength) + 1 : 1;
-        int height = Editor.Font.Height * lines + 3;
+        // Use the native edit control's wrapped lines and GDI metrics, including the last line.
+        int lines = multiline && Editor.IsHandleCreated
+            ? (int)SendMessage(Editor.Handle, EM_GETLINECOUNT, 0, 0) : 1;
+        int lineHeight = Math.Max(Editor.Font.Height, TextRenderer.MeasureText("Hg", Editor.Font).Height);
+        int height = lineHeight * lines + 6;
         Height = Math.Max(50, height + 26);
-        if (multiline) Editor.Height = height;
+        if (multiline)
+        {
+            Editor.Height = height;
+            if (Editor.IsHandleCreated)
+            {
+                int first = (int)SendMessage(Editor.Handle, EM_GETFIRSTVISIBLELINE, 0, 0);
+                if (first > 0) SendMessage(Editor.Handle, EM_LINESCROLL, 0, -first);
+            }
+        }
         Editor.Location = new(16, (Height - Editor.Height) / 2);
         if (add != null) add.Bounds = new(Width - 55, 1, 54, Height - 2);
         Invalidate();

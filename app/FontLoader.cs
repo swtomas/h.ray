@@ -11,12 +11,12 @@ static class Typography
     [DllImport("gdi32.dll")]
     static extern IntPtr AddFontMemResourceEx(IntPtr data, uint size, IntPtr reserved, out uint count);
     static readonly PrivateFontCollection fonts = new PrivateFontCollection();
-    static readonly FontFamily regular, bold;
+    static readonly FontFamily regular;
     static Typography()
     {
         foreach (string weight in new[] { "Regular", "Bold" })
         {
-            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Onest-" + weight + ".ttf"))
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("GolosText-" + weight + ".ttf"))
             {
                 if (stream == null) continue;
                 using (var buffer = new MemoryStream())
@@ -34,13 +34,11 @@ static class Typography
         }
         foreach (var family in fonts.Families)
         {
-            if (family.Name == "Onest") regular = family;
-            if (family.Name == "Onest Bold") bold = family;
+            if (family.Name == "Golos Text") regular = family;
         }
     }
     public static Font Create(float size, bool strong = false)
     {
-        if (strong && bold != null) return new Font(bold, size);
         return new Font(regular ?? SystemFonts.MessageBoxFont.FontFamily, size, strong ? FontStyle.Bold : FontStyle.Regular);
     }
 }

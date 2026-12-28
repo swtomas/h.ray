@@ -107,6 +107,8 @@ class State
     public int F, S, Mode = 1;
     public bool CheckUpdates = true, NotifyUpdates = true;
     public bool Logging, HW = true, Start, StartInTray, Connect, Kill, Switch;
+    public RoutePlan Routing;
+    // Compatibility with subscriptions and settings saved before 1.1.
     public string Rules = "[]", Apps = "";
     public bool OnlyApps, PingOnOpen, ParallelPing = true, KeepAlive = true;
     public Feed Current() => Feeds.ElementAtOrDefault(F);

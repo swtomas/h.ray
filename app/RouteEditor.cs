@@ -1,0 +1,229 @@
+using System.Drawing.Drawing2D;
+
+// A draft lives only in this control. Checkmarks, moves and deletes never mutate State.
+sealed class RouteEditor : Panel
+{
+    internal static readonly string[] Actions = ["Через VPN", "Напрямую", "Блокировать"];
+    internal readonly List<RouteRow> Rows = [];
+    readonly Label title = new() { Text = "Маршрутизация", Font = Typography.Create(12, true), TextAlign = ContentAlignment.MiddleLeft };
+    readonly Label order = new() { Text = "Срабатывает первое подходящее правило.", ForeColor = Color.Silver };
+    readonly SoftButton edit = new() { Glyph = "edit", BackColor = Color.FromArgb(52, 52, 52), AccessibleName = "Редактировать правила" };
+    readonly SoftButton add = new() { Glyph = "plus", BackColor = Color.White, ForeColor = Globe.Bg, AccessibleName = "Добавить правило" };
+    readonly Label outside = new() { Text = "Вне правил", TextAlign = ContentAlignment.MiddleLeft };
+    readonly SoftButton fallback = new() { AccessibleName = "Вне правил", BackColor = Color.FromArgb(49, 49, 49) };
+    readonly SoftButton save = new() { Text = "Сохранить", BackColor = Color.White, ForeColor = Globe.Bg };
+    readonly Label status = new() { TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
+    readonly Action fitPage;
+    readonly Action<RoutePlan> commit;
+    readonly System.Windows.Forms.Timer scroll = new() { Interval = 35 };
+    RouteRow dragging;
+    RouteTarget target;
+    bool editing, arranging;
+
+    internal static string Choice(RouteTarget value) => Actions[(int)value] + "  ▾";
+    internal RoutePlan Draft => new(Rows.Select(r => r.Rule).ToArray(), target);
+
+    public RouteEditor(RoutePlan plan, Action fit, Action<RoutePlan> commit)
+    {
+        DoubleBuffered = true;
+        fitPage = fit;
+        this.commit = commit;
+        Width = 480;
+        BackColor = Color.FromArgb(34, 34, 34);
+        Margin = new(3, 6, 3, 6);
+        Controls.AddRange([title, edit, add, order, outside, fallback, save, status]);
+        foreach (var rule in plan.Rules) Insert(rule);
+        target = plan.Fallback;
+        fallback.Text = Choice(target);
+        fallback.Click += (_, _) => MainWindow.Choose(fallback, Actions, (int)target, i =>
+        {
+            target = (RouteTarget)i;
+            fallback.Text = Choice(target);
+            Changed();
+        });
+        add.Click += (_, _) => AddRule();
+        edit.Click += (_, _) => Edit(!editing);
+        save.Click += async (_, _) => await Save();
+        scroll.Tick += (_, _) => MoveDrag();
+        Disposed += (_, _) => scroll.Dispose();
+        Resize += (_, _) => Arrange();
+        Arrange();
+    }
+
+    void Insert(RouteRule rule)
+    {
+        var row = new RouteRow(this, rule);
+        Rows.Add(row);
+        Controls.Add(row);
+    }
+
+    internal void AddRule()
+    {
+        if (Rows.Count >= RoutePlan.MaxRules) { Message($"Достигнут предел в {RoutePlan.MaxRules} правил", true); return; }
+        Insert(new("domain", "", RouteTarget.Vpn));
+        status.Text = "";
+        Edit(true);
+        Rows[^1].Value.Focus();
+        Reveal(Rows[^1]);
+    }
+
+    internal void Edit(bool enabled)
+    {
+        editing = enabled;
+        edit.Glyph = editing ? "done" : "edit";
+        edit.AccessibleName = editing ? "Завершить редактирование" : "Редактировать правила";
+        edit.Invalidate();
+        foreach (var row in Rows) row.Edit(editing);
+        Reflow();
+    }
+
+    internal void Remove(RouteRow row)
+    {
+        Rows.Remove(row);
+        row.Dispose();
+        Changed();
+    }
+
+    internal void MoveRow(RouteRow row, int to)
+    {
+        int from = Rows.IndexOf(row);
+        if (from < 0 || from == to || to < 0 || to >= Rows.Count) return;
+        Rows.RemoveAt(from);
+        Rows.Insert(to, row);
+        Changed();
+    }
+
+    internal void Drag(RouteRow row)
+    {
+        dragging = row;
+        scroll.Enabled = row != null;
+        Invalidate(true);
+    }
+
+    void MoveDrag()
+    {
+        if (dragging == null || Parent is not ScrollPage page) return;
+        var viewport = page.Parent;
+        int y = viewport.PointToClient(MousePosition).Y;
+        if (y < 32) page.MoveBy(-14);
+        if (y > viewport.Height - 32) page.MoveBy(14);
+        DragTo(PointToClient(MousePosition).Y);
+    }
+
+    internal void DragTo(int y)
+    {
+        if (dragging == null) return;
+        int to = Rows.Count(r => r != dragging && y > r.Top + r.Height / 2);
+        MoveRow(dragging, to);
+    }
+
+    internal void Changed()
+    {
+        status.Text = "";
+        Reflow();
+    }
+
+    internal void Reflow()
+    {
+        if (arranging || Parent == null || IsDisposed) return;
+        Arrange();
+        fitPage();
+    }
+
+    internal void Reveal(Control c)
+    {
+        if (Parent is not ScrollPage page || page.Parent == null) return;
+        var viewport = page.Parent;
+        int y = viewport.PointToClient(c.PointToScreen(Point.Empty)).Y;
+        page.MoveBy(y < 0 ? y - 6 : Math.Max(0, y + c.Height + 6 - viewport.Height));
+    }
+
+    void Arrange()
+    {
+        if (arranging) return;
+        arranging = true;
+        try
+        {
+            int pad = Width < 320 ? 9 : 16;
+            int w = Width - pad * 2;
+            int buttons = w < 260 ? 39 : 46;
+            edit.Bounds = new(pad + w - 2 * buttons, 12, buttons, 38);
+            add.Bounds = new(edit.Right, 12, buttons, 38);
+            title.Bounds = new(pad, 12, w - 2 * buttons, 38);
+            order.Bounds = new(pad + 1, 55, w - 2, TextRenderer.MeasureText(order.Text, Font, new Size(w - 2, 0), TextFormatFlags.WordBreak).Height + 4);
+            int y = order.Bottom + 8;
+            foreach (var row in Rows)
+            {
+                row.Location = new(pad, y);
+                row.Arrange(w);
+                y = row.Bottom + 9;
+            }
+            int actionWidth = Math.Min(170, w - 95);
+            outside.Bounds = new(pad + 4, y, w - actionWidth - 4, 40);
+            fallback.Bounds = new(pad + w - actionWidth, y, actionWidth, 40);
+            save.Bounds = new(pad, fallback.Bottom + 14, w, 44);
+            status.Bounds = new(pad, save.Bottom + 4, w, status.Text == "" ? 0 : Math.Max(30, TextRenderer.MeasureText(status.Text, Font, new Size(w, 0), TextFormatFlags.WordBreak).Height + 6));
+            Height = status.Bottom + 11;
+        }
+        finally { arranging = false; }
+    }
+
+    void Message(string text, bool error)
+    {
+        status.ForeColor = error ? Color.Salmon : Color.Silver;
+        status.Text = text;
+        Reflow();
+        Reveal(status);
+    }
+
+    internal async Task Save()
+    {
+        if (!Enabled) return;
+        foreach (var row in Rows)
+        {
+            if (row.ValidateInput()) continue;
+            Edit(true);
+            row.Value.Focus();
+            Reveal(row);
+            return;
+        }
+        var plan = Draft;
+        Enabled = false;
+        save.Text = "Проверка…";
+        try
+        {
+            // Validate with the shipped core before replacing a working configuration.
+            using var test = Core.Run(Core.Tun(new Tunnel(33400, false, Routing: plan)), true);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            try { await test.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException) { test.Kill(); throw; }
+            if (IsDisposed) return;
+            if (test.ExitCode != 0)
+            {
+                Message("Xray отклонил правила. Проверьте значения и категории.", true);
+                return;
+            }
+            commit(plan);
+            Edit(false);
+            Message("Правила сохранены", false);
+        }
+        catch (Exception e)
+        {
+            Diagnostics.Write("Save routes" + Diagnostics.Error(e));
+            if (!IsDisposed) Message("Не удалось сохранить правила. Сохранены прежние настройки.", true);
+        }
+        finally
+        {
+            if (!IsDisposed) { Enabled = true; save.Text = "Сохранить"; }
+        }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent.BackColor);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var fill = new SolidBrush(BackColor);
+        g.FillRoundedRectangle(fill, new Rectangle(0, 0, Width - 1, Height - 1), new Size(20, 20));
+    }
+}

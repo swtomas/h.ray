@@ -36,7 +36,7 @@ class Tests
         refreshed.RestorePings(restored);
         if (restored.Servers.Single().Measuring || refreshed.Servers.Single().PingText != "42 мс") throw new Exception("Ping persistence");
         var (main, tunnel) = Core.Build(new State { Mode = 1, Apps = "chrome.exe" }, server, 33400, null);
-        if (tunnel.Apps != "" || main["routing"]["rules"].AsArray().Any(rule => rule["process"] != null)) throw new Exception("System proxy process filter");
+        if (tunnel.Routing != null || main["routing"]["rules"].AsArray().Any(rule => rule["process"] != null)) throw new Exception("System proxy process filter");
     }
     public static void Offline()
     {
@@ -56,6 +56,7 @@ class Tests
             try { Copy(bad); throw new Exception("Invalid download accepted"); } catch (InvalidDataException) { }
         }
         TestSubscriptions();
+        RoutingTests.Run();
         var memory = new State { Feeds = [new Feed(), new Feed()], S = 2 };
         if (memory.PingOnOpen) throw new Exception("Ping default");
         memory.ChooseFeed(1); memory.S = 3; memory.ChooseFeed(0);
@@ -98,6 +99,7 @@ class Tests
     public static void Run()
     {
         Offline();
+        RoutingTests.Loopback();
         if (MainWindow.Duration(TimeSpan.FromSeconds(3599)) != "59:59" || MainWindow.Duration(TimeSpan.FromSeconds(3600)) != "01:00:00") throw new Exception("Timer");
         var described = Feed.Parse("""[{"remarks":"RU","meta":{"serverDescription":"YouTube без рекламы"},"outbounds":[{"protocol":"vless"}]}]""").Single();
         if (described.Info != "YouTube без рекламы") throw new Exception("Server description");

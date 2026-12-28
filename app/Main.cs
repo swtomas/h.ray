@@ -66,7 +66,6 @@ partial class MainWindow : Form
         b.Click += (_, _) => click(); return b;
     }
     static Label Txt(string text, int h = 32) => new() { Text = text, Width = 400, Height = h, ForeColor = Color.Silver, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, UseMnemonic = false };
-    static TextBox Box(string text, int h = 32) => new() { Width = 400, Height = h, Text = text, Multiline = h > 32, BackColor = Color.FromArgb(47, 47, 47), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
     void Highlight(int index)
     {
         for (int i = 0; i < nav.Count; i++)
@@ -100,7 +99,7 @@ partial class MainWindow : Form
         void LayoutHeader()
         {
             logo.Bounds = new(0, 0, logo.PreferredWidth, top.Height);
-            version.Bounds = new(logo.Right, LogicalToDeviceUnits(7), version.PreferredWidth, top.Height);
+            version.Bounds = new(logo.Right, LogicalToDeviceUnits(4), version.PreferredWidth, top.Height);
             status.Bounds = new(version.Right, 0, Math.Max(1, top.Width - version.Right), top.Height);
         }
         top.Resize += (_, _) => LayoutHeader(); LayoutHeader();
@@ -109,7 +108,6 @@ partial class MainWindow : Form
         stage.Resize += (_, _) => FitPage();
         globe.Toggle += Toggle; globe.OpenFeed += Feeds; globe.SelectServer += SelectServer;
         globe.Measure += () => _ = Measure(); globe.Opened += () => _ = MeasureAfterOpen();
-        edits.Tick += (_, _) => Restart(); Disposed += (_, _) => edits.Dispose();
         clockTick.Tick += (_, _) => UpdatePower(); clockTick.Start(); Disposed += (_, _) => clockTick.Dispose();
         var bottom = new Bubble { Size = new(174, 46) };
         nav.AddRange([Btn("", Feeds), Btn("", Home), Btn("", Settings)]);
@@ -203,7 +201,7 @@ partial class MainWindow : Form
     }
     void Disconnect()
     {
-        edits.Stop(); pendingRestart = false; wanted = false; revision++; uptime.Reset(); UpdatePower(); globe.Reset(); link.Close(); Locate(); status.Text = ""; tips.SetToolTip(status, null);
+        pendingRestart = false; wanted = false; revision++; uptime.Reset(); UpdatePower(); globe.Reset(); link.Close(); Locate(); status.Text = ""; tips.SetToolTip(status, null);
     }
     async Task Connect(bool reconnect = false)
     {
@@ -391,5 +389,4 @@ partial class MainWindow : Form
     }
     readonly bool preview;
     bool pendingRestart;
-    readonly System.Windows.Forms.Timer edits = new() { Interval = 550 };
 }

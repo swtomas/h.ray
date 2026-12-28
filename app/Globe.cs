@@ -17,7 +17,7 @@ class Globe:Control{
  Land selected;
  bool focusing,returning;
  double reverseFrom;
- readonly List<Vector3[]> levels=new();
+ Vector3[] borders=[];
 
  bool dragging;
  Point grab;
@@ -28,29 +28,26 @@ class Globe:Control{
  bool prepared;
  float baseStep;
  // Arc lengths in model space keep the same points attached to the globe.
- void BuildLevels(){
-  float spacing=Step/(.47f*Min(Width,ViewHeight));
+ void BuildBorders(){
+  float spacing=Step*1.14f/(.47f*Min(Width,ViewHeight));
   if(baseStep==spacing)return;
-  baseStep=spacing;levels.Clear();
+  baseStep=spacing;
   var seen=new HashSet<(int,int,int)>();
-  {
-   var dots=new List<Vector3>();
-   seen.Clear();
-   foreach(var land in lands)foreach(var ring in land.Rings){
-    float next=0f;
-    for(int i=1;i<ring.Length;i++){
-     var a=ring[i-1];var b=ring[i];float len=Vector3.Distance(a,b);
-     if(len==0)continue;
-     for(;next<len;next+=spacing){
-      var v=Vector3.Normalize(Vector3.Lerp(a,b,next/len));
-      var cell=v*(1.3f/spacing);
-      if(seen.Add(((int)Round(cell.X),(int)Round(cell.Y),(int)Round(cell.Z))))dots.Add(v);
-     }
-     next-=len;
+  var dots=new List<Vector3>();
+  foreach(var land in lands)foreach(var ring in land.Rings){
+   float next=0f;
+   for(int i=1;i<ring.Length;i++){
+    var a=ring[i-1];var b=ring[i];float len=Vector3.Distance(a,b);
+    if(len==0)continue;
+    for(;next<len;next+=spacing){
+     var v=Vector3.Normalize(Vector3.Lerp(a,b,next/len));
+     var cell=v*(1.3f/spacing);
+     if(seen.Add(((int)Round(cell.X),(int)Round(cell.Y),(int)Round(cell.Z))))dots.Add(v);
     }
+    next-=len;
    }
-   levels.Add(dots.ToArray());
   }
+  borders=dots.ToArray();
  }
  internal void CheckDrag(){
   var start=Current(time.ElapsedMilliseconds);
@@ -209,13 +206,13 @@ class Globe:Control{
    }
   }
   {
-   foreach(var v in levels[0]){
+   foreach(var v in borders){
     var pos=Vector3.Transform(v,rot);if(pos.Z<=0)continue;
     float x=cx+pos.X*r,y=cy-pos.Y*r;
     if(x<0||y<0||x>=w||y>=h)continue;
     float fade=Min(1,Min(Min(x,w-x),Min(y,h-y))/20);
     float depth=Min(1,pos.Z*7)*(.34f+.66f*pos.Z);
-    PaintDot(x,y,step*.31f,fade*depth,0xb4b7bc,w,h);
+    PaintDot(x,y,step*.31f,fade*depth,0x999999,w,h);
    }
   }
   if(!settled||selected==null||fill.Count>0)return;
@@ -290,7 +287,7 @@ class Globe:Control{
  protected override void OnPaint(PaintEventArgs e){
   if(Width<=0||ViewHeight<=0)return;
   if(frame==null){
-   BuildLevels();pixels=new int[Width*ViewHeight];basePixels=new int[pixels.Length];
+   BuildBorders();pixels=new int[Width*ViewHeight];basePixels=new int[pixels.Length];
    pin=GCHandle.Alloc(pixels,GCHandleType.Pinned);
    frame=new Bitmap(Width,ViewHeight,Width*4,System.Drawing.Imaging.PixelFormat.Format32bppPArgb,pin.AddrOfPinnedObject());
   }

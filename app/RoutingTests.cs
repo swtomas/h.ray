@@ -1,0 +1,95 @@
+using System.Net.Sockets;
+
+static class RoutingTests
+{
+    static void Check(J config)
+    {
+        using var test = Core.Run(config, true);
+        test.WaitForExit();
+        if (test.ExitCode != 0) throw new Exception("Xray rejected " + config["routing"]);
+    }
+
+    public static void Run()
+    {
+        var old = new State
+        {
+            Apps = "chrome.exe",
+            OnlyApps = true,
+            Rules = """[{"domain":["geosite:google"],"outboundTag":"direct"}]"""
+        };
+        var migrated = RoutePlan.Draft(old);
+        if (migrated.Rules[0].Kind != "process" || migrated.Rules[1].Kind != "geosite" ||
+            migrated.Fallback != RouteTarget.Direct) throw new Exception("Migrating rules");
+
+        foreach (var (kind, value) in new[]{("geosite","not-a-real-category"),("geoip","bad-category"),
+            ("ip","10.0.0.0/33"),("domain","https://example.org"),("port","99-2"),("process",""),
+            ("network","bad"),("webhook","invalid")})
+        {
+            try { new RouteRule(kind, value, RouteTarget.Block).Condition(); }
+            catch (ArgumentException) { continue; }
+            throw new Exception("Invalid rule accepted: " + kind);
+        }
+        if (!GeoCategories.Suggest("geosite", "goog").Contains("google") ||
+           !GeoCategories.Suggest("geoip", "priv").Contains("private")) throw new Exception("Geo suggestions");
+
+        var server = Feed.Parse("""[{"outbounds":[{"protocol":"socks","tag":"proxy","settings":{"address":"127.0.0.1","port":8888}}],"routing":{"rules":[{"network":"tcp,udp","outboundTag":"proxy"}]}}]""").Single();
+        RouteRule[] rules = [
+            new("geosite","Google",RouteTarget.Direct),
+            new("process","chrome.exe, Discord.exe",RouteTarget.Vpn),
+            new("geoip","private",RouteTarget.Block)
+        ];
+        foreach (var fallback in Enum.GetValues<RouteTarget>())
+        {
+            var state = new State { Mode = 2, Routing = new(rules, fallback) };
+            var (main, tun) = Core.Build(state, server, 33400, "Ethernet");
+            var adapter = Core.Tun(JsonSerializer.Deserialize<Tunnel>(JsonSerializer.Serialize(tun)));
+            var http = main["routing"]["rules"].AsArray();
+            var tap = adapter["routing"]["rules"].AsArray();
+            if (http.Count != 5 || tap.Count != 4 || http[0]["inboundTag"].AsArray().Count != 2 ||
+                http[1]["domain"][0].ToString() != "geosite:google" ||
+                http[2]["process"][0].ToString() != "chrome" || tap[1]["outboundTag"].ToString() != "s0" ||
+                tap[2]["ip"][0].ToString() != "geoip:private" || tap[2]["outboundTag"].ToString() != "block" ||
+                tap[3]["network"].ToString() != "tcp,udp" ||
+                tap[3]["outboundTag"].ToString() != new[] { "s0", "bypass", "block" }[(int)fallback] ||
+                http[4]["outboundTag"].ToString() != new[] { "proxy", "hr-direct", "hr-block" }[(int)fallback])
+                throw new Exception("Rule order, tags or fallback");
+            Check(main);
+            Check(adapter);
+        }
+        var all = RouteRule.Fields.Select(kv => new RouteRule(kv.Key, kv.Value, RouteTarget.Direct)).ToArray();
+        Check(Core.Tun(new(33400, false, Routing: new(all, RouteTarget.Vpn))));
+        var balanced = migrated.Compile(new J { ["balancerTag"] = "pool" }, "direct", "block");
+        if (balanced[0]["balancerTag"].ToString() != "pool" || balanced[0]["outboundTag"] != null)
+            throw new Exception("Balancer lost");
+    }
+
+    public static void Loopback()
+    {
+        using var local = new TcpListener(IPAddress.Loopback, 0);
+        local.Start();
+        using var self = Process.GetCurrentProcess();
+        var server = Feed.Parse("""[{"outbounds":[{"protocol":"blackhole","tag":"proxy"}]}]""").Single();
+        var process = new RouteRule("process", self.ProcessName + ".exe", RouteTarget.Direct);
+        var ip = new RouteRule("ip", "127.0.0.1", RouteTarget.Block);
+        void Probe(RouteRule[] rules, bool allowed)
+        {
+            int port = Random.Shared.Next(40000, 48000);
+            var (config, _) = Core.Build(new State { Mode = 1, Routing = new(rules, RouteTarget.Block) }, server, port, null);
+            var child = Core.Run(config);
+            try
+            {
+                Task.Run(() => Core.Ready(child, port - 2)).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                using var socket = new TcpClient("127.0.0.1", port - 1);
+                var stream = socket.GetStream();
+                stream.Write(Encoding.ASCII.GetBytes($"CONNECT {local.LocalEndpoint} HTTP/1.1\r\nHost: {local.LocalEndpoint}\r\n\r\n"));
+                bool connected = SpinWait.SpinUntil(local.Pending, allowed ? 4000 : 1000);
+                if (connected != allowed) throw new Exception("HTTP process/first match: expected " + allowed);
+                if (connected) local.AcceptTcpClient().Dispose();
+            }
+            finally { Core.Stop(child); }
+        }
+        Probe([process, ip], true);
+        Probe([ip, process], false);
+        Probe([], false);
+    }
+}

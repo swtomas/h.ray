@@ -53,11 +53,19 @@ class SoftButton : Button
         using var path = new GraphicsPath();
         if (Glyph == "plus")
         {
-            g.Clear(Parent.Parent.BackColor);
+            if (Parent is InputField) g.Clear(Parent.Parent.BackColor);
             path.AddLine(0, 0, Width - 15, 0);
             path.AddArc(Width - 29, 0, 28, 28, 270, 90);
             path.AddArc(Width - 29, Height - 29, 28, 28, 0, 90);
             path.AddLine(Width - 15, Height - 1, 0, Height - 1);
+            path.CloseFigure();
+        }
+        else if (Glyph is "edit" or "done")
+        {
+            path.AddArc(0, 0, 28, 28, 180, 90);
+            path.AddLine(14, 0, Width, 0);
+            path.AddLine(Width, 0, Width, Height - 1);
+            path.AddArc(0, Height - 29, 28, 28, 90, 90);
             path.CloseFigure();
         }
         else path.AddRoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), new Size(12, 12));
@@ -75,6 +83,17 @@ class SoftButton : Button
             {
                 case "plus":
                     g.DrawLine(pen, -8, 0, 8, 0); g.DrawLine(pen, 0, -8, 0, 8); break;
+                case "edit":
+                    g.DrawPolygon(pen, new Point[] { new(-8, 8), new(-7, 3), new(4, -8), new(8, -4), new(-3, 7) });
+                    g.DrawLine(pen, 1, -5, 5, -1); break;
+                case "done":
+                    g.DrawLines(pen, new Point[] { new(-8, 0), new(-2, 6), new(8, -6) }); break;
+                case "grip":
+                    using (var dots = new SolidBrush(fg))
+                        for (int y = -6; y <= 6; y += 6)
+                            for (int x = -3; x <= 3; x += 6)
+                                g.FillEllipse(dots, x - 1.5f, y - 1.5f, 3, 3);
+                    break;
                 case "refresh":
                     g.DrawArc(pen, -8, -8, 16, 16, 0, 311);
                     g.DrawLines(pen, new Point[] { new(0, -5), new(6, -5), new(6, -11) }); break;
