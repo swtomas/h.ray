@@ -40,7 +40,7 @@ class Feed {
   if(uri.Scheme!="https")throw new Exception("Требуется HTTPS");
   using var client=new HttpClient(new HttpClientHandler{UseProxy=false,AllowAutoRedirect=false}){Timeout=TimeSpan.FromSeconds(16),MaxResponseContentBufferSize=8388608};
   var h=client.DefaultRequestHeaders;
-  h.UserAgent.ParseAdd($"Happ/3.5.0 (compatible; h.ray/{Updates.Current})"); h.Add("Accept","application/json, */*;q=0.5");
+  h.UserAgent.ParseAdd($"Happ/4.8.17/Windows/h.ray"); h.Add("Accept","application/json, */*;q=0.5");
   h.Add("x-device-os","Windows");h.Add("x-ver-os",Environment.OSVersion.Version.ToString());h.Add("x-device-model","Windows x64");
   if(hw)h.Add("x-hwid",Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("h.ray/"+Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Cryptography","MachineGuid","")))).ToLowerInvariant());
   var pref=new UriBuilder(uri){Path=uri.AbsolutePath.TrimEnd('/')+"/json"}.Uri;
