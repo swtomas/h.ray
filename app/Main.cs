@@ -101,6 +101,8 @@ partial class MainWindow : Form
         var top = new Panel { Dock = DockStyle.Fill, Margin = new Padding(15, 3, 15, 3) }; layout.Controls.Add(top);
         var logo = Txt("h.ray", 42); logo.Font = Typography.Create(20, true); logo.ForeColor = Color.White;
         var version = Txt(Updates.Current.Replace("-beta.", " Beta ")); version.ForeColor = Color.FromArgb(172, 172, 172);
+        logo.Cursor = Cursors.Hand;
+        logo.Click += (_, _) => { if (page != null) Home(); };
         top.Controls.AddRange([logo, version, settings]);
         settings.Click += (_, _) => { if (page == null) Settings(); else Home(); };
         void LayoutHeader()
@@ -182,8 +184,22 @@ partial class MainWindow : Form
             if (s.CheckUpdates) _ = CheckUpdates(false);
             Locate();
             if ((hidden || s.Connect) && s.Selected() != null) await Connect();
-            else await PingSelected();
+            else
+            {
+                await EnsureGeo();
+                if (!IsDisposed && !quit) await PingSelected();
+            }
         });
+    }
+    async Task EnsureGeo()
+    {
+        try { await GeoFiles.Ensure(s, lifetime.Token); }
+        catch (OperationCanceledException) when (IsDisposed || quit) { return; }
+        catch (Exception e)
+        {
+            if (!IsDisposed && !quit)
+                tray.ShowBalloonTip(5000, "h.ray", e.Message + ". Проверьте ссылки в настройках маршрутизации.", ToolTipIcon.Warning);
+        }
     }
     async Task PingSelected()
     {
@@ -205,7 +221,7 @@ partial class MainWindow : Form
         catch (Exception e) { Diagnostics.Write("Save pings" + Diagnostics.Error(e)); }
     }
     void Restore() { Show(); WindowState = FormWindowState.Normal; Activate(); }
-    void RefreshUI() { home.Invalidate(); subscriptions.Invalidate(true); if (mode != null && !mode.IsDisposed) mode.Selected = s.Mode; }
+    void RefreshUI() { home.Invalidate(); subscriptions.Invalidate(true); if (mode != null && !mode.IsDisposed) mode.SetSelected(s.Mode); }
     void Toggle()
     {
         if (wanted) { Disconnect(); return; }
@@ -262,6 +278,8 @@ partial class MainWindow : Form
         ResetConnection();
         try
         {
+            await EnsureGeo();
+            if (id != revision) return;
             link.Close(reconnect && s.Kill && link.Nic != null && link.CanKeep);
             if (origin != null) await origin;
             if (id != revision) return;

@@ -31,10 +31,10 @@ record RouteRule(string Kind, string Value, RouteTarget Target)
         return value;
     }
 
-    static string Domain(string value)
+    static string Domain(string value, GeoCategories geo)
     {
         if (value.StartsWith("geosite:", StringComparison.OrdinalIgnoreCase))
-            return GeoCategories.Validate("geosite", value);
+            return geo.Validate("geosite", value);
         var parts = value.Split(':', 2);
         if (parts.Length == 2 && parts[0] is ("regexp" or "keyword" or "dotless") && parts[1] != "") return value;
         if ((parts.Length == 2 && parts[0] is not ("domain" or "full")) || Uri.CheckHostName(parts[^1]) != UriHostNameType.Dns)
@@ -75,8 +75,9 @@ record RouteRule(string Kind, string Value, RouteTarget Target)
 
     internal string[] Values() => Value.Split([',', '\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
-    internal (string Field, string[] Raw, string[] Normalized) Normalize()
+    internal (string Field, string[] Raw, string[] Normalized) Normalize(GeoCategories geo = null)
     {
+        geo ??= GeoCategories.Current;
         if (Kind == "Xray") throw new ArgumentException("Перенесите старое правило в блоки или удалите его");
         if (!Enum.IsDefined(Target) || !Supported(Kind) || Value == null || Value.Length > 16384)
             throw new ArgumentException("Проверьте тип и длину правила");
@@ -85,10 +86,10 @@ record RouteRule(string Kind, string Value, RouteTarget Target)
         var field = Kind switch { "geosite" => "domain", "geoip" => "ip", _ => Kind };
         string ConvertValue(string v) => Kind switch
         {
-            "geoip" or "geosite" => GeoCategories.Validate(Kind, v),
-            "domain" => Domain(v),
+            "geoip" or "geosite" => geo.Validate(Kind, v),
+            "domain" => Domain(v, geo),
             "ip" or "sourceIP" or "localIP" => v.StartsWith("geoip:", StringComparison.OrdinalIgnoreCase)
-                ? GeoCategories.Validate("geoip", v) : Address(v),
+                ? geo.Validate("geoip", v) : Address(v),
             "port" or "localPort" or "sourcePort" or "vlessRoute" => Range(v),
             "process" => ProcessName(v),
             "network" => v.ToLowerInvariant() is "tcp" or "udp" ? v.ToLowerInvariant() : throw new ArgumentException("Выберите tcp или udp"),
@@ -99,9 +100,9 @@ record RouteRule(string Kind, string Value, RouteTarget Target)
     }
 
     // Only these typed conditions may cross into the privileged TUN configuration.
-    public J Condition()
+    public J Condition(GeoCategories geo = null)
     {
-        var (field, _, normalized) = Normalize();
+        var (field, _, normalized) = Normalize(geo);
         var parts = normalized.Distinct().ToArray();
         JsonNode content = field switch
         {
@@ -117,7 +118,7 @@ record RoutePlan(RouteRule[] Rules, RouteTarget Fallback)
 {
     public const int MaxRules = 256;
 
-    public A Compile(J vpn, string direct, string block)
+    public A Compile(J vpn, string direct, string block, GeoCategories geo = null)
     {
         if (Rules.Length > MaxRules || !Enum.IsDefined(Fallback)) throw new ArgumentException("Проверьте список правил");
         var result = new A();
@@ -133,7 +134,7 @@ record RoutePlan(RouteRule[] Rules, RouteTarget Fallback)
             };
             result.Add(condition);
         }
-        foreach (var rule in Rules) Append(rule.Condition(), rule.Target);
+        foreach (var rule in Rules) Append(rule.Condition(geo), rule.Target);
         Append(new J { ["network"] = "tcp,udp" }, Fallback);
         return result;
     }

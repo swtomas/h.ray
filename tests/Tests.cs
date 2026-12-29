@@ -62,6 +62,7 @@ class Tests
         }
         TestSubscriptions();
         RoutingTests.Run();
+        GeoTests.Run().GetAwaiter().GetResult();
         var memory = new State { Feeds = [new Feed(), new Feed()], S = 2 };
         if (memory.PingOnOpen) throw new Exception("Ping default");
         memory.ChooseFeed(1); memory.S = 3; memory.ChooseFeed(0);

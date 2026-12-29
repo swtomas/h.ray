@@ -3,6 +3,13 @@ static class TestRunner
     [STAThread]
     static void Main(string[] args)
     {
+        GeoCategories.Current = new(Path.GetFullPath("tests/output/fixtures"));
+        if (args.FirstOrDefault() == "--geo")
+        {
+            GeoTests.Live().GetAwaiter().GetResult();
+            return;
+        }
+        GeoTests.Prepare();
         switch (args.FirstOrDefault())
         {
             case "--profiles": Tests.Profiles(); break;

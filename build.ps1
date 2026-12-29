@@ -4,14 +4,15 @@ Set-Location $PSScriptRoot
 $version=(Get-Content version.txt -Raw).Trim()
 if($version -notmatch '^\d+\.\d+(\.\d+){0,2}(-beta\.[1-9]\d*)?$'){throw "Invalid version.txt"}
 $assemblyVersion=$version.Split('-')[0]
-foreach($file in 'xray.exe','wintun.dll','geoip.dat','geosite.dat','LICENSE','LICENSE-Wintun'){
- if(!(Test-Path -LiteralPath "Xray-windows-64\$file")){throw "Missing Xray-windows-64\$file"}
+foreach($file in 'core\xray.exe','core\wintun.dll','setup\licenses\LICENSE','setup\licenses\LICENSE-Wintun'){
+ if(!(Test-Path -LiteralPath $file -PathType Leaf)){throw "Missing $file"}
+}
+# dotnet publish keeps files removed from the project in an existing output folder.
+foreach($old in 'geoip.dat','geosite.dat','emoji\fluent.dat','emoji\LICENSE','README.md','h.ray.pdb','world.json','fonts\OFL.txt'){
+ $path=Join-Path 'payload' $old
+ if(Test-Path -LiteralPath $path -PathType Leaf){Remove-Item -LiteralPath $path}
 }
 if(!$PackOnly){
- # dotnet publish keeps files removed from the project in an existing output folder.
- foreach($old in 'payload\emoji\fluent.dat','payload\emoji\LICENSE','payload\README.md','payload\h.ray.pdb','payload\world.json','payload\fonts\OFL.txt'){
-  if(Test-Path -LiteralPath $old -PathType Leaf){Remove-Item -LiteralPath $old}
- }
  dotnet publish app -c Release --self-contained -p:NuGetAudit=false -o payload
  if($LASTEXITCODE){throw "publish"}
 }

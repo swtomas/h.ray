@@ -47,18 +47,19 @@ partial class MainWindow
         if (value == s.Mode) return;
         s.Mode = value; RefreshUI(); Apply(true);
     }
-    void SaveRoutes(RoutePlan plan)
+    void SaveRoutes(RoutePlan plan, GeoSources sources)
     {
-        var old = (s.Routing, s.Apps, s.OnlyApps, s.Rules);
-        (s.Routing, s.Apps, s.OnlyApps, s.Rules) = (plan, "", false, "[]");
+        var old = (s.Routing, s.Apps, s.OnlyApps, s.Rules, s.Geo);
+        // Changing a URL alone must not replace subscription routing with an empty plan.
+        if (plan != null) (s.Routing, s.Apps, s.OnlyApps, s.Rules) = (plan, "", false, "[]");
+        s.Geo = sources;
         if (preview) return;
         try { s.Save(); }
         catch
         {
-            (s.Routing, s.Apps, s.OnlyApps, s.Rules) = old;
+            (s.Routing, s.Apps, s.OnlyApps, s.Rules, s.Geo) = old;
             throw;
         }
-        Restart();
     }
 
     void Settings()
@@ -118,7 +119,7 @@ partial class MainWindow
             Check("Параллельный пинг", s.ParallelPing, v => { s.ParallelPing = v; Apply(); });
             Check("Keepalive-пинг", s.KeepAlive, v => { s.KeepAlive = v; Apply(); });
             p.Controls.Add(Txt("Показывает наиболее точный результат. Пинг идет по заранее установленному соединению.", 46));
-            sheet.Controls.Add(new RouteEditor(RoutePlan.Draft(s), FitPage, SaveRoutes));
+            sheet.Controls.Add(new RouteEditor(RoutePlan.Draft(s), s.Geo, FitPage, SaveRoutes, () => { if (!preview) Restart(); }));
             Section("Диагностика");
             Check("Журнал диагностики", s.Logging, v => { s.Logging = v; Diagnostics.Set(v); Apply(); });
             p.Controls.Add(Btn("Открыть папку журнала", Diagnostics.Open));

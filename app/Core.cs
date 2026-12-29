@@ -9,7 +9,7 @@ class Core
 {
     public static JsonNode Node(object o) => JsonSerializer.SerializeToNode(o);
     static readonly object Sniffing = new { enabled = true, destOverride = new[] { "http", "tls", "quic" }, routeOnly = true };
-    public static J Tun(Tunnel t)
+    public static J Tun(Tunnel t, GeoCategories geo = null)
     {
         if (t.Port < 1024 || t.Port > 65000) throw new Exception();
         var outs = new A { Node(new { protocol = "socks", tag = "s0", settings = new { address = "127.0.0.1", port = t.Port } }) };
@@ -19,7 +19,7 @@ class Core
             config["outbounds"].AsArray().Add(Node(new { protocol = "freedom", tag = "bypass" }));
             config["outbounds"].AsArray().Add(Node(new { protocol = "blackhole", tag = "block" }));
             config["inbounds"][0]["sniffing"] = Node(Sniffing);
-            var rules = plan.Compile(new J { ["outboundTag"] = "s0" }, "bypass", "block");
+            var rules = plan.Compile(new J { ["outboundTag"] = "s0" }, "bypass", "block", geo);
             config["routing"] = new J { ["rules"] = rules };
         }
         return config;
@@ -124,10 +124,11 @@ class Core
         c["routing"]["rules"] = rules;
         return (c, new(port, s.Kill, s.Logging, tunnel));
     }
-    public static Process Run(J c, bool test = false, Action<string> report = null)
+    public static Process Run(J c, bool test = false, Action<string> report = null, GeoCategories geo = null)
     {
         var dir = AppContext.BaseDirectory;
         var start = new ProcessStartInfo(Path.Combine(dir, "xray.exe"), "run " + (test ? "-test " : "") + "-c stdin: -format json") { WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardInputEncoding = new UTF8Encoding(false) };
+        start.Environment["XRAY_LOCATION_ASSET"] = (geo ?? GeoCategories.Current).Folder;
         var p = Process.Start(start);
         if (report != null)
         {
@@ -158,13 +159,14 @@ class Core
     }
     public static async Task<NamedPipeClientStream> Open(Tunnel t)
     {
-        var pipe = new NamedPipeClientStream(".", "hray-v1", PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+        var pipe = new NamedPipeClientStream(".", TunnelData.Pipe, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
         try
         {
-            Diagnostics.Inspect(); Diagnostics.Write("TUN: connecting to hray-v1");
+            Diagnostics.Inspect(); Diagnostics.Write("TUN: connecting to " + TunnelData.Pipe);
             await pipe.ConnectAsync(4000);
             Diagnostics.Write("TUN: pipe connected; sending parameters");
-            await pipe.WriteAsync(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(t) + "\n"));
+            using var sendTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await TunnelData.Send(pipe, t, sendTimeout.Token);
             var data = new byte[1];
             Diagnostics.Write("TUN: waiting for adapter");
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -203,19 +205,23 @@ class Agent : ServiceBase
         acl.AddAccessRule(new(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
         while (!stop.IsCancellationRequested)
         {
+            DirectoryInfo assets = null;
             try
             {
-                using var pipe = NamedPipeServerStreamAcl.Create("hray-v1", PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, acl);
+                using var pipe = NamedPipeServerStreamAcl.Create(TunnelData.Pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, acl);
                 await pipe.WaitForConnectionAsync(stop.Token);
+                assets = Directory.CreateTempSubdirectory("hray-");
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                var request = await TunnelData.Receive(pipe, assets.FullName, timeout.Token);
+                var geo = new GeoCategories(assets.FullName);
                 using var reader = new StreamReader(pipe);
-                var line = await reader.ReadLineAsync(stop.Token).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-                var request = JsonSerializer.Deserialize<Tunnel>(line);
                 var notes = new System.Collections.Concurrent.ConcurrentQueue<string>();
                 string stage = "config";
                 try
                 {
-                    var config = Core.Tun(request);
-                    stage = "starting xray"; tun = Core.Run(config, report: request.Logging ? notes.Enqueue : null);
+                    var config = Core.Tun(request, geo);
+                    stage = "starting xray"; tun = Core.Run(config, report: request.Logging ? notes.Enqueue : null, geo: geo);
                     stage = "waiting for adapter";
                     for (int i = 0; i < 50 && !tun.HasExited; i++)
                     {
@@ -241,7 +247,12 @@ class Agent : ServiceBase
                     await pipe.WriteAsync(Encoding.UTF8.GetBytes($"exit={tun.ExitCode} " + string.Join(" | ", notes.TakeLast(6)) + "\n"));
             }
             catch { await Task.Delay(250); }
-            finally { try { Core.Stop(tun); } catch (InvalidOperationException) { } tun = null; }
+            finally
+            {
+                try { Core.Stop(tun); } catch (InvalidOperationException) { }
+                tun = null;
+                try { assets?.Delete(true); } catch (IOException) { }
+            }
         }
     }
 }

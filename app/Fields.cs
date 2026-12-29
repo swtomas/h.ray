@@ -2,6 +2,7 @@ using System.Drawing.Drawing2D;
 
 sealed class InputField : Panel
 {
+    internal const int TopMargin = 5;
     public readonly TextBox Editor;
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
@@ -11,7 +12,7 @@ sealed class InputField : Panel
     public InputField(string value, string placeholder, Action submit = null)
     {
         multiline = submit == null;
-        DoubleBuffered = true; BackColor = Color.FromArgb(42, 42, 42); Margin = new(3, 5, 3, 10);
+        DoubleBuffered = true; BackColor = Color.FromArgb(42, 42, 42); Margin = new(3, TopMargin, 3, 10);
         Editor = new TextBox
         {
             BorderStyle = BorderStyle.None,

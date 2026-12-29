@@ -100,7 +100,6 @@ sealed class FeedCard : Panel
         Print($"Автообновление: {item.Hours} ч", small, y + 45, 230, muted);
         Print((Width < 320 ? "× " : "Серверов: ") + item.Servers.Count, small, y + 45, Width - 36, Color.Silver, true);
         if (!open) return;
-        g.DrawLine(Pens.DimGray, 20, header - 4, Width - 20, header - 4);
         for (int i = Math.Max(0, (e.ClipRectangle.Top - header) / Row); i < item.Servers.Count; i++)
         {
             int top = header + i * Row;

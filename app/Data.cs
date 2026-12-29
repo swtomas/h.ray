@@ -108,6 +108,7 @@ class State
     public bool CheckUpdates = true, NotifyUpdates = true;
     public bool Logging, HW = true, Start, StartInTray, Connect, Kill, Switch;
     public RoutePlan Routing;
+    public GeoSources Geo = new();
     // Compatibility with subscriptions and settings saved before 1.1.
     public string Rules = "[]", Apps = "";
     public bool OnlyApps, PingOnOpen, ParallelPing = true, KeepAlive = true;

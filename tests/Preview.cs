@@ -59,6 +59,11 @@ partial class MainWindow
         if (!measured.SequenceEqual(state.Feeds[0].Servers)) throw new Exception("Ping collapsed subscription");
         tools.Single(b => b.Glyph == "expand").PerformClick();
         Save("servers");
+        f.settings.PerformClick();
+        var logo = f.settings.Parent.Controls.OfType<Label>().Single(x => x.Text == "h.ray");
+        typeof(Control).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .Invoke(logo, [EventArgs.Empty]);
+        if (f.page != null || !f.home.Visible) throw new Exception("Logo navigation");
         f.settings.PerformClick(); Save("settings");
         var original = f.Size;
         f.Size = new(300, 500); f.page.MoveBy(2000); Save("settings-bottom");
@@ -73,8 +78,17 @@ partial class MainWindow
         }
         f.page.MoveBy(routes.Top - 8);
         Save("routing-empty");
+        var fields = routes.Controls.OfType<InputField>().Select(x => x.Editor).ToArray();
+        if (fields.Length != 2 || fields.Any(x => !x.ReadOnly || x.Text != state.Geo[x.AccessibleName]))
+            throw new Exception("Geo source defaults");
         CheckSave(false);
         routes.Edit(true);
+        if (fields.Any(x => x.ReadOnly)) throw new Exception("Geo source editing");
+        fields[0].Text = "http://example.org/bad.dat";
+        CheckSave(true);
+        routes.Save().GetAwaiter().GetResult();
+        if (state.Geo != new GeoSources() || state.Routing != null) throw new Exception("Invalid source saved");
+        fields[0].Text = state.Geo.Geosite;
         CheckSave(false);
         routes.SetFallback(RouteTarget.Block);
         CheckSave(true);

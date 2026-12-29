@@ -25,7 +25,7 @@ sealed class HomeCanvas : Control
     Traffic? directRate, vpnRate;
 
     int PanelWidth => Max(1, Min(316, Width - 24));
-    int PanelBottom => power.Top - 12;
+    int PanelBottom => power.Top;
     Rectangle FlagBounds => new(0, 0, Width, Max(0, Min((int)(Height * .37), PanelBottom - 172)));
     Rectangle PanelBounds
     {
@@ -115,7 +115,7 @@ sealed class HomeCanvas : Control
         if (box.Height < 80 || !clip.IntersectsWith(box)) return;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var fill = new SolidBrush(Theme.Surface);
-        g.FillRoundedRectangle(fill, new Rectangle(box.Left, box.Top, box.Width - 1, box.Height - 1), new Size(26, 26));
+        g.FillRoundedRectangle(fill, new Rectangle(box.Left, box.Top, box.Width - 1, box.Height + 26), new Size(26, 26));
         int left = box.Left + 16, right = box.Right - 16, width = right - left;
         int footer = status.Length == 0 ? 0 : Clamp(box.Height / 6, 32, 46);
         int ipRow = Max(28, (int)((box.Height - footer) * .21));

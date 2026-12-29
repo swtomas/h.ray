@@ -13,5 +13,5 @@
 <EmbeddedResource Include="grab.cur" LogicalName="grab.cur"/>
 <Reference Include="System.ServiceProcess.ServiceController" HintPath="$(MSBuildSDKsPath)/../runtimes/win/lib/net10.0/System.ServiceProcess.ServiceController.dll"/>
 <Content Include="flags/**/*" CopyToOutputDirectory="PreserveNewest"/>
-<Content Include="../Xray-windows-64/xray.exe;../Xray-windows-64/wintun.dll;../Xray-windows-64/geoip.dat;../Xray-windows-64/geosite.dat;../Xray-windows-64/LICENSE;../Xray-windows-64/LICENSE-Wintun" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+<Content Include="../core/xray.exe;../core/wintun.dll;../setup/licenses/LICENSE;../setup/licenses/LICENSE-Wintun" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
 </ItemGroup></Project>

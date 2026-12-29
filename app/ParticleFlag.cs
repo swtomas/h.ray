@@ -78,12 +78,16 @@ sealed class ParticleFlag
 
             grid.Add(new Dot
             {
-                Home = new(size.Width * .5f + width * (u - .5f), size.Height * .5f + rows * pitch * (v - .5f)),
+                Home = new(size.Width * .5f + width * (u - .5f), InputField.TopMargin + 1 + (j + .405f) * pitch),
                 Delay = (u * .72f + v * .28f) * 780 + 35 * MathF.Sin(8 * v + u * 4),
                 Color = color.A < 100 ? Color.Transparent : Color.FromArgb(Max(36, (int)color.R), Max(36, (int)color.G), Max(36, (int)color.B))
             });
         }
         var next = grid.ToArray();
+        // Twemoji leaves transparent rows above some flags. Align the first visible row.
+        int first = Array.FindIndex(next, d => d.Color.A != 0);
+        if (first >= columns)
+            foreach (ref var dot in next.AsSpan()) dot.Home.Y -= first / columns * pitch;
         if (replace && dots.Length == next.Length)
             for (int i = 0; i < next.Length; i++)
             {

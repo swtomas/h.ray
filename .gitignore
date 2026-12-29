@@ -6,7 +6,7 @@ h.ray-Setup-x64.exe
 *.user
 
 # Local dependencies and build output
-/Xray-windows-64/
+/core/
 /artifacts/
 /publish/
 *.pdb

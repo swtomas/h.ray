@@ -1,17 +1,22 @@
 // Both Xray lists are protobuf messages with repeated entries (field 1).
-// Read only the identifier in each entry, skipping the large IP/domain payload.
-static class GeoCategories
+// Index names and inspect a sample record. Xray can accept the wrong list type in -test mode.
+sealed class GeoCategories(string directory)
 {
-    static readonly Lazy<string[]> sites = new(() => Load("geosite.dat"));
-    static readonly Lazy<string[]> ips = new(() => Load("geoip.dat"));
+    internal static GeoCategories Current = new(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "h.ray", "geo"));
+    internal readonly string Folder = directory;
+    readonly Lazy<string[]> sites = new(() => Load(directory, "geosite.dat"));
+    readonly Lazy<string[]> ips = new(() => Load(directory, "geoip.dat"));
 
-    static string[] Load(string file)
+    static string[] Load(string folder, string file)
     {
         try
         {
-            using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, file));
+            using var stream = File.OpenRead(Path.Combine(folder, file));
             using var input = new BinaryReader(stream);
+            if (stream.Length > GeoFiles.Limit) throw new InvalidDataException();
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool typed = false;
             while (stream.Position < stream.Length)
             {
                 if (input.Read7BitEncodedInt() != 10) throw new InvalidDataException();
@@ -23,8 +28,19 @@ static class GeoCategories
                 if (length <= 0 || length > 256 || stream.Position + length > end)
                     throw new InvalidDataException();
                 names.Add(Encoding.UTF8.GetString(input.ReadBytes(length)).ToLowerInvariant());
+                if (!typed && stream.Position < end && input.Read7BitEncodedInt() == 18)
+                {
+                    int recordSize = input.Read7BitEncodedInt();
+                    if (recordSize <= 0 || stream.Position + recordSize > end) throw new InvalidDataException();
+                    // CIDR starts with bytes (1). Domain starts with its enum (1) or value (2).
+                    int tag = input.Read7BitEncodedInt();
+                    if (file == "geoip.dat" ? tag != 10 : tag is not (8 or 18))
+                        throw new InvalidDataException();
+                    typed = true;
+                }
                 stream.Position = end;
             }
+            if (!typed) throw new InvalidDataException();
             return names.Order(StringComparer.Ordinal).ToArray();
         }
         catch (Exception e) when (e is IOException or InvalidDataException or FormatException or UnauthorizedAccessException)
@@ -34,14 +50,14 @@ static class GeoCategories
         }
     }
 
-    static string[] List(string kind) => (kind == "geosite" ? sites : ips).Value;
-    public static string Normalize(string kind, string input)
+    internal string[] List(string kind) => (kind == "geosite" ? sites : ips).Value;
+    static string Normalize(string kind, string input)
     {
         var value = input.Trim().ToLowerInvariant();
         return value.StartsWith(kind + ":") ? value[(kind.Length + 1)..] : value;
     }
 
-    public static string Validate(string kind, string input)
+    public string Validate(string kind, string input)
     {
         string value = Normalize(kind, input);
         var name = kind == "geosite" ? value.Split('@')[0] : value.StartsWith('!') ? value[1..] : value;
@@ -55,7 +71,7 @@ static class GeoCategories
     public static string[] Suggest(string kind, string input)
     {
         var prefix = Normalize(kind, input).TrimStart('!');
-        return List(kind).Where(x => x.Contains(prefix, StringComparison.Ordinal))
+        return Current.List(kind).Where(x => x.Contains(prefix, StringComparison.Ordinal))
             .OrderByDescending(x => x.StartsWith(prefix, StringComparison.Ordinal))
             .ThenBy(x => x.Length).Take(4).ToArray();
     }

@@ -16,7 +16,14 @@ sealed class RouteEditor : Panel
     readonly SoftButton export = new() { Text = "Экспорт", Glyph = "export", BackColor = Theme.Surface };
     readonly Label status = new() { TextAlign = ContentAlignment.MiddleCenter, UseMnemonic = false };
     readonly Action fitPage;
-    readonly Action<RoutePlan> commit;
+    readonly Action<RoutePlan, GeoSources> commit;
+    readonly Action restart;
+    readonly CancellationTokenSource lifetime = new();
+    readonly InputField site, ip;
+    readonly Label siteLabel = new() { Text = "geosite", TextAlign = ContentAlignment.MiddleLeft };
+    readonly Label ipLabel = new() { Text = "geoip", TextAlign = ContentAlignment.MiddleLeft };
+    GeoSources sources;
+    GeoSources DraftSources => new(site.Editor.Text.Trim(), ip.Editor.Text.Trim());
     readonly System.Windows.Forms.Timer scroll = new() { Interval = 35 };
     RouteRow dragging;
     int grabY;
@@ -33,14 +40,31 @@ sealed class RouteEditor : Panel
     }
 
     internal RoutePlan Draft => new(Rows.Select(r => r.Rule).ToArray(), target);
-    bool HasChanges => target != saved.Fallback || !Rows.Select(r => r.Rule).SequenceEqual(saved.Rules);
-    bool CanSave => editing && HasChanges;
+    bool RulesChanged => target != saved.Fallback || !Rows.Select(r => r.Rule).SequenceEqual(saved.Rules);
+    bool HasChanges => RulesChanged || DraftSources != sources;
+    bool CanSave => editing && (HasChanges || GeoFiles.Kinds.Any(GeoFiles.Missing));
 
-    public RouteEditor(RoutePlan plan, Action fit, Action<RoutePlan> commit)
+    public RouteEditor(RoutePlan plan, GeoSources sources, Action fit, Action<RoutePlan, GeoSources> commit, Action restart)
     {
         DoubleBuffered = true;
         fitPage = fit;
         this.commit = commit;
+        this.restart = restart;
+        this.sources = sources;
+        InputField Source(Label label, string value)
+        {
+            var field = new InputField(value, "https://…");
+            field.Editor.AccessibleName = label.Text;
+            field.Editor.ReadOnly = true;
+            field.Editor.ForeColor = Color.Silver;
+            field.Editor.Font = Typography.Create(9);
+            field.Editor.TabStop = false;
+            field.Editor.TextChanged += (_, _) => Changed();
+            Controls.AddRange([label, field]);
+            return field;
+        }
+        site = Source(siteLabel, sources.Geosite);
+        ip = Source(ipLabel, sources.Geoip);
         Width = 480;
         BackColor = Color.FromArgb(34, 34, 34);
         Margin = new(3, 6, 3, 6);
@@ -59,7 +83,7 @@ sealed class RouteEditor : Panel
         import.Click += (_, _) => ImportFile();
         export.Click += (_, _) => ExportFile();
         scroll.Tick += (_, _) => MoveDrag();
-        Disposed += (_, _) => scroll.Dispose();
+        Disposed += (_, _) => { lifetime.Cancel(); lifetime.Dispose(); scroll.Dispose(); };
         Resize += (_, _) => Arrange();
         Arrange();
     }
@@ -90,6 +114,13 @@ sealed class RouteEditor : Panel
         edit.AccessibleName = editing ? "Завершить редактирование" : "Редактировать правила";
         edit.Invalidate();
         ShowChoice(fallback, Actions[(int)target], editing);
+        foreach (var field in new[] { site, ip })
+        {
+            field.Editor.ReadOnly = !editing;
+            field.Editor.TabStop = editing;
+            field.Editor.ForeColor = editing ? Color.White : Color.Silver;
+            if (!editing) field.Editor.Select(0, 0);
+        }
         foreach (var row in Rows) row.Edit(editing);
         Reflow();
     }
@@ -200,10 +231,19 @@ sealed class RouteEditor : Panel
             int actionWidth = Math.Min(170, w - 95);
             outside.Bounds = new(pad + 4, y, w - actionWidth - 4, 40);
             fallback.Bounds = new(pad + w - actionWidth, y, actionWidth, 40);
+            int labelWidth = TextRenderer.MeasureText("geosite", Font).Width + 14;
+            void PlaceSource(Label label, InputField field, int top)
+            {
+                field.Width = w - labelWidth;
+                field.Location = new(pad + labelWidth, top);
+                label.Bounds = new(pad + 4, top, labelWidth - 4, field.Height);
+            }
+            PlaceSource(siteLabel, site, fallback.Bottom + 8);
+            PlaceSource(ipLabel, ip, site.Bottom + 4);
             bool showSave = CanSave;
             save.Visible = showSave;
-            if (showSave) save.Bounds = new(pad, fallback.Bottom + 14, w, 44);
-            int bottom = showSave ? save.Bottom : fallback.Bottom;
+            if (showSave) save.Bounds = new(pad, ip.Bottom + 14, w, 44);
+            int bottom = showSave ? save.Bottom : ip.Bottom;
             import.Bounds = new(pad, bottom + 12, (w - 10) / 2, 42);
             export.Bounds = new(import.Right + 10, import.Top, pad + w - import.Right - 10, 42);
             status.Bounds = new(pad, import.Bottom + 4, w, status.Text == "" ? 0 : Math.Max(30, TextRenderer.MeasureText(status.Text, Font, new Size(w, 0), TextFormatFlags.WordBreak).Height + 6));
@@ -275,9 +315,11 @@ sealed class RouteEditor : Panel
     internal async Task Save()
     {
         if (!Enabled || !CanSave) return;
+        var next = DraftSources;
+        bool download = next != sources || GeoFiles.Kinds.Any(GeoFiles.Missing);
         foreach (var row in Rows)
         {
-            if (row.ValidateInput()) continue;
+            if (download || row.ValidateInput()) continue;
             Edit(true);
             row.Value.Focus();
             Reveal(row);
@@ -285,29 +327,24 @@ sealed class RouteEditor : Panel
         }
         var plan = Draft;
         Enabled = false;
-        save.Text = "Проверка…";
+        bool rulesChanged = RulesChanged;
+        save.Text = download ? "Загрузка и проверка…" : "Проверка…";
         try
         {
-            // Validate with the shipped core before replacing a working configuration.
-            using var test = Core.Run(Core.Tun(new Tunnel(33400, false, Routing: plan)), true);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            try { await test.WaitForExitAsync(timeout.Token); }
-            catch (OperationCanceledException) { test.Kill(); throw; }
+            await GeoFiles.Save(sources, next, plan, () => commit(rulesChanged ? plan : null, next), lifetime.Token);
             if (IsDisposed) return;
-            if (test.ExitCode != 0)
-            {
-                Message("Xray отклонил правила. Проверьте значения и категории.", true);
-                return;
-            }
-            commit(plan);
+            sources = next;
             saved = plan;
+            restart();
+            foreach (var row in Rows) row.ValidateInput();
             Edit(false);
-            Message("Правила сохранены", false);
+            Message("Настройки маршрутизации сохранены", false);
         }
         catch (Exception e)
         {
             Diagnostics.Write("Save routes" + Diagnostics.Error(e));
-            if (!IsDisposed) Message("Не удалось сохранить правила. Сохранены прежние настройки.", true);
+            if (!IsDisposed) Message(e is InvalidDataException or ArgumentException ? e.Message :
+                "Не удалось сохранить изменения. Сохранены прежние настройки.", true);
         }
         finally
         {

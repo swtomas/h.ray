@@ -47,7 +47,9 @@ class SoftButton : Button
             path.AddArc(0, Height - 29, 28, 28, 90, 90);
             path.CloseFigure();
         }
-        else path.AddRoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), Glyph == "power" ? new Size(26, 26) : new Size(12, 12));
+        else if (Glyph == "power")
+            path.AddRoundedRectangle(new Rectangle(0, -26, Width - 1, Height + 25), new Size(26, 26));
+        else path.AddRoundedRectangle(new Rectangle(0, 0, Width - 1, Height - 1), new Size(12, 12));
         Color bg = BackColor;
         if (over && Enabled) bg = bg == Color.White ? Color.FromArgb(229, 229, 229) : Color.FromArgb(61, 61, 61);
         using var brush = new SolidBrush(bg); g.FillPath(brush, path);
@@ -152,20 +154,13 @@ sealed class TrayRenderer : ToolStripProfessionalRenderer
 sealed class ModeSelector : Panel
 {
     readonly SoftButton[] buttons = new SoftButton[3];
-    int selected;
-    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    internal int Selected
+    internal void SetSelected(int value)
     {
-        get => selected;
-        set
+        for (int i = 0; i < buttons.Length; i++)
         {
-            selected = value;
-            for (int i = 0; i < 3; i++)
-            {
-                buttons[i].BackColor = i == value ? Color.White : BackColor;
-                buttons[i].ForeColor = i == value ? Theme.Bg : Color.Gainsboro;
-                buttons[i].AccessibleDescription = i == value ? "Выбрано" : "";
-            }
+            buttons[i].BackColor = i == value ? Color.White : BackColor;
+            buttons[i].ForeColor = i == value ? Theme.Bg : Color.Gainsboro;
+            buttons[i].AccessibleDescription = i == value ? "Выбрано" : "";
         }
     }
     public ModeSelector(int selected, Action<int> change)
@@ -178,7 +173,7 @@ sealed class ModeSelector : Panel
             var b = buttons[i] = new SoftButton { Text = names[i], AccessibleName = names[i] };
             b.Click += (_, _) => change(index); Controls.Add(b);
         }
-        Selected = selected;
+        SetSelected(selected);
         Resize += (_, _) => Arrange(); Arrange();
     }
     void Arrange()

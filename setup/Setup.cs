@@ -130,7 +130,7 @@ class Setup{ [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=Sy
     }
    }
    // Remove only retired assets shipped by earlier versions.
-   foreach(string old in new[]{@"emoji\fluent.dat",@"emoji\LICENSE",@"fonts\OFL.txt","world.json"})
+   foreach(string old in new[]{@"emoji\fluent.dat",@"emoji\LICENSE",@"fonts\OFL.txt","world.json","geosite.dat","geoip.dat"})
     if(File.Exists(Path.Combine(root,old)))File.Delete(Path.Combine(root,old));
    var uninstaller=Path.Combine(root,"Uninstall.exe");
 
